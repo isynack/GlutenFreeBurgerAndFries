@@ -133,8 +133,9 @@ bool physics_apply_object_input(const ObjectRef object, Vector3 input,
 // Check if the player is colliding with a specific object
 bool physics_is_player_hitting(ObjectRef ref);
 
-// Get a list of object references that the player is currently colliding with
-uint8_t physics_get_player_hits(ObjectRef *out_refs, uint8_t max_refs);
+// Get a list of object references that the player is currently colliding with,
+// and the number of hits.
+const ObjectRef *physics_get_player_hits(uint8_t *out_counts);
 
 // Set the travel speed of the world
 void physics_set_speed(int16_t speed);

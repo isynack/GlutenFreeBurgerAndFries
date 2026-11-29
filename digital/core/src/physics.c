@@ -9,18 +9,13 @@ typedef struct {
 
 static PhysicsWorld world;
 static uint8_t generations[MAX_OBJECTS];
+static ObjectRef player_hits[MAX_OBJECTS];
+static uint8_t num_player_hits;
 
 void physics_init(void) {
   // create player type
   // set initial coordinates
   // add to world.player
-}
-
-void tick_physics(void) {
-  // update player position based on velocity and speed
-  // update other objects' positions based on their velocities and speed
-  // check collisions between player and objects
-  // register hazard hits
 }
 
 SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
@@ -43,7 +38,7 @@ SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
 }
 
 bool physics_despawn_object(ObjectRef ref) {
-  if (ref.index >= MAX_OBJECTS) {
+  if (!object_ref_is_valid(ref)) {
     return false; // Invalid index
   }
   if (generations[ref.index] != ref.generation ||
@@ -61,8 +56,8 @@ void physics_apply_player_input(Vector3 input) {
 
 bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
                                 int16_t omega) {
-  if (ref.index >= MAX_OBJECTS) {
-    return false; // Invalid index
+  if (!object_ref_is_valid(ref)) {
+    return false; // Invalid reference
   }
   if (generations[ref.index] != ref.generation ||
       world.objects[ref.index].object.state == INACTIVE) {
@@ -72,6 +67,20 @@ bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
   world.objects[ref.index].body.velocity = velocity;
   world.objects[ref.index].body.omega = omega;
   return true;
+}
+
+bool physics_is_player_hitting(ObjectRef ref) {
+  if (!object_ref_is_valid(ref)) {
+    return false; // Invalid reference
+  }
+  return false; // Placeholder for now
+}
+
+const ObjectRef *physics_get_player_hits(uint8_t *out_count) {
+  if (out_count != NULL) {
+    *out_count = num_player_hits;
+  }
+  return player_hits;
 }
 
 void physics_set_speed(int16_t speed) { world.speed = speed; }
@@ -101,9 +110,9 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
 
 int16_t physics_get_speed(void) { return world.speed; }
 
-bool physics_is_player_dead(void) {
-  // Placeholder, need to add the following:
-  // hit detection latch
-  // fall detection, what height is good enough to be considered dead
-  return false;
+void tick_physics(void) {
+  // update player position based on velocity and speed
+  // update other objects' positions based on their velocities and speed
+  // check collisions between player and objects
+  // register hazard hits
 }

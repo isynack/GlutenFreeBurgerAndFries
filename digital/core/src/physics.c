@@ -30,7 +30,7 @@ SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
   }
 
   for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
-    if (world.objects[i].state == INACTIVE) {
+    if (world.objects[i].object.state == INACTIVE) {
       world.objects[i] = *template_obj;
       generations[i]++; // Bump generation on every spawn
       return (SpawnResult){
@@ -47,11 +47,11 @@ bool physics_despawn_object(ObjectRef ref) {
     return false; // Invalid index
   }
   if (generations[ref.index] != ref.generation ||
-      world.objects[ref.index].state == INACTIVE) {
+      world.objects[ref.index].object.state == INACTIVE) {
     return false; // Handle is stale; object already despawned
   }
 
-  world.objects[ref.index].state = INACTIVE;
+  world.objects[ref.index].object.state = INACTIVE;
   return true;
 }
 
@@ -65,7 +65,7 @@ bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
     return false; // Invalid index
   }
   if (generations[ref.index] != ref.generation ||
-      world.objects[ref.index].state == INACTIVE) {
+      world.objects[ref.index].object.state == INACTIVE) {
     return false; // Handle is stale; object already despawned
   }
 
@@ -82,7 +82,7 @@ const PhysicsObject *physics_get_object(uint8_t index) {
   if (index >= MAX_OBJECTS) {
     return NULL; // Invalid index
   }
-  if (world.objects[index].state == INACTIVE) {
+  if (world.objects[index].object.state == INACTIVE) {
     return NULL; // Object is inactive
   }
   return &world.objects[index];
@@ -93,7 +93,7 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
     return NULL; // Invalid index
   }
   if (generations[ref.index] != ref.generation ||
-      world.objects[ref.index].state == INACTIVE) {
+      world.objects[ref.index].object.state == INACTIVE) {
     return NULL; // Handle is stale; object already despawned
   }
   return &world.objects[ref.index];

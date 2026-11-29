@@ -27,16 +27,6 @@
 #define MAX_VELOCITY PX_TO_FP(10)     // 10.0 px/tick (640)
 #define JUMP_VELOCITY ((int16_t)-384) // -6.0 px/tick upward impulse
 
-// Object types
-typedef enum {
-  OBJ_PLAYER,
-  OBJ_HAZARD,
-  OBJ_PLATFORM,
-  OBJ_COLLECTIBLE,
-  OBJ_JUMP,
-  OBJ_SPEED,
-} ObjectType;
-
 // Object states
 typedef enum {
   INACTIVE, // Object is inactive and does not move or collide
@@ -64,6 +54,7 @@ typedef enum {
   CIRCLE = 0,
   RECTANGLE,
   RAMP, // Sloped triangular prism for jump ramps
+  DIAMOND,
 } ColliderType;
 
 typedef struct {
@@ -79,15 +70,21 @@ typedef struct {
       int16_t height; // Peak height at the top of the ramp (Y or Z)
       int16_t length; // Forward run length along scroll axis (Z or Y)
     } ramp;
+    struct {
+      int16_t half_w, half_h, half_d; // 3D axis-aligned diamond prism
+    } diamond;
   } shape;
   ColliderType type;
 } Collider;
 
 typedef struct {
-  ObjectType type;
   ObjectState state;
-  RigidBody body;
   Collider collider;
+} Object;
+
+typedef struct {
+  RigidBody body;
+  Object object;
 } PhysicsObject;
 
 typedef struct {
@@ -133,6 +130,12 @@ void physics_apply_player_input(Vector3 input);
 bool physics_apply_object_input(const ObjectRef object, Vector3 input,
                                 int16_t omega);
 
+// Check if the player is colliding with a specific object
+bool physics_is_player_hitting(ObjectRef ref);
+
+// Get a list of object references that the player is currently colliding with
+uint8_t physics_get_player_hits(ObjectRef *out_refs, uint8_t max_refs);
+
 // Set the travel speed of the world
 void physics_set_speed(int16_t speed);
 
@@ -150,8 +153,5 @@ physics_get_object_by_ref(ObjectRef ref); // returns NULL if ref is invalid
 
 // Get the current speed of the world
 int16_t physics_get_speed(void);
-
-// Check if the player is dead (fell off the world or hit a hazard)
-bool physics_is_player_dead(void);
 
 #endif // PHYSICS_H

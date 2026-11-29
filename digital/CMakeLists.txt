@@ -31,3 +31,17 @@ if(WIN32)
             $<TARGET_FILE_DIR:gfbaf_sdl>
     COMMAND_EXPAND_LISTS)
 endif()
+
+# All tests setup
+file(GLOB TEST_SOURCES CONFIGURE_DEPENDS core/tests/*.c)
+foreach(TEST_SRC ${TEST_SOURCES})
+    get_filename_component(TEST_NAME ${TEST_SRC} NAME_WE)
+    add_executable(${TEST_NAME} ${TEST_SRC})
+    target_link_libraries(${TEST_NAME} PRIVATE gfbaf_core m)
+    if(MSVC)
+        target_compile_options(${TEST_NAME} PRIVATE /W4 /WX)
+    else()
+        target_compile_options(${TEST_NAME} PRIVATE
+          -Wall -Wextra -Werror -Wconversion -Wsign-conversion)
+    endif()
+endforeach()

@@ -47,6 +47,16 @@ void test_physics_spawn(void) {
     assert(despawn_result == true);
   }
   printf("All despawn tests passed!\n");
+
+  // check if all objects are despawned
+  assert(physics_get_num_objects() == 0);
+  printf("All objects despawned test passed!\n");
+
+  // check that despawning an already despawned object fails
+  bool despawn_result = physics_despawn_object(ref[0]);
+  assert(despawn_result == false);
+  printf("Despawn already despawned object test passed!\n");
+
   printf("All physics spawn/despawn tests passed!\n");
 }
 

@@ -62,6 +62,23 @@ bool physics_despawn_object(ObjectRef ref) {
   return true;
 }
 
+bool physics_despawn_all_objects(void) {
+  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+    world.objects[i].object.state = INACTIVE;
+  }
+  return true;
+}
+
+uint8_t physics_get_num_objects(void) {
+  uint8_t count = 0;
+  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+    if (world.objects[i].object.state != INACTIVE) {
+      count++;
+    }
+  }
+  return count;
+}
+
 void physics_apply_player_input(Vector3 input) {
   world.player.body.velocity = input;
 }

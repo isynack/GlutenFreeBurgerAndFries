@@ -123,6 +123,11 @@ SpawnResult physics_spawn_object(const PhysicsObject *object);
 // Despawn an object from the world, returns false if the ref is invalid
 bool physics_despawn_object(ObjectRef ref);
 
+// Despawn all objects from the world, returns false if any ref is invalid
+bool physics_despawn_all_objects(void);
+
+uint8_t physics_get_num_objects(void);
+
 // Apply input to the player object
 void physics_apply_player_input(Vector3 input);
 

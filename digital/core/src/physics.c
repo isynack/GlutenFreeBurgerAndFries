@@ -145,8 +145,42 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
 
 int16_t physics_get_scroll_speed(void) { return world.speed; }
 
+static void integrate_velocities(RigidBody *body) {
+  if (body->gravity_enabled) {
+    body->velocity.y = (int16_t)(body->velocity.y + GRAVITY);
+    if (body->velocity.y > MAX_VELOCITY) {
+      body->velocity.y = MAX_VELOCITY;
+    }
+  }
+
+  // Lateral X drag (linear + proportional)
+  if (body->drag_enabled) {
+    int16_t drag = (int16_t)(body->velocity.x / 16);
+    if (drag == 0 && body->velocity.x != 0) {
+      body->velocity.x =
+          (int16_t)(body->velocity.x + ((body->velocity.x > 0) ? -1 : 1));
+    } else {
+      body->velocity.x = (int16_t)(body->velocity.x - drag);
+    }
+  }
+
+  // Integrate positions 1 tick
+  body->position.x = (int16_t)(body->position.x + body->velocity.x);
+  body->position.y = (int16_t)(body->position.y + body->velocity.y);
+  body->position.z = (int16_t)(body->position.z + body->velocity.z);
+
+  // Integrate roll angle and wrap within [0, 360) in Q10.6
+  body->theta = (int16_t)((body->theta + body->omega) % DEG_TO_FP(360));
+  if (body->theta < 0) {
+    body->theta = (int16_t)(body->theta + DEG_TO_FP(360));
+  }
+}
+
 void tick_physics(void) {
   num_player_hits = 0; // Reset player hits for this tick
+
+  // integrate player velocity and position
+  integrate_velocities(&world.player.body);
 
   // update player position based on velocity and speed
   // update other objects' positions based on their velocities and speed

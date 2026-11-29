@@ -1,6 +1,10 @@
 
 // PHYSICS ENGINE IS A TICK BASED SIMULATION, STATIC ARRAY SETUP, AND FIXED
 // POINT MATH FOR PIC24F
+//
+// X -> LEFT/RIGHT positive to the right
+// Y -> UP/DOWN positive downwards
+// Z -> FORWARD/BACKWARD positive forward (into the screen)
 
 #ifndef PHYSICS_H
 #define PHYSICS_H
@@ -45,8 +49,10 @@ typedef struct {
 typedef struct {
   Vector3 position;
   Vector3 velocity;
-  int16_t theta; // correlates to roll
-  int16_t omega; // angular velocity of roll
+  int16_t theta;        // correlates to roll
+  int16_t omega;        // angular velocity of roll
+  bool gravity_enabled; // If true, object is affected by gravity
+  bool drag_enabled;    // If true, object is affected by drag
 } RigidBody;
 
 // I finally get to use a tagged union :)

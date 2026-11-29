@@ -1,1 +1,109 @@
+#include "physics.h"
+#include <stddef.h>
 
+typedef struct {
+  PhysicsObject player;
+  PhysicsObject objects[MAX_OBJECTS];
+  int16_t speed;
+} PhysicsWorld;
+
+static PhysicsWorld world;
+static uint8_t generations[MAX_OBJECTS];
+
+void physics_init(void) {
+  // create player type
+  // set initial coordinates
+  // add to world.player
+}
+
+void tick_physics(void) {
+  // update player position based on velocity and speed
+  // update other objects' positions based on their velocities and speed
+  // check collisions between player and objects
+  // register hazard hits
+}
+
+SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
+  if (template_obj == NULL) {
+    return (SpawnResult){.ref = INVALID_OBJECT_REF,
+                         .err = SPAWN_ERR_INVALID_TYPE};
+  }
+
+  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+    if (world.objects[i].state == INACTIVE) {
+      world.objects[i] = *template_obj;
+      generations[i]++; // Bump generation on every spawn
+      return (SpawnResult){
+          .ref = (ObjectRef){.index = i, .generation = generations[i]},
+          .err = SPAWN_OK};
+    }
+  }
+
+  return (SpawnResult){.ref = INVALID_OBJECT_REF, .err = SPAWN_ERR_FULL};
+}
+
+bool physics_despawn_object(ObjectRef ref) {
+  if (ref.index >= MAX_OBJECTS) {
+    return false; // Invalid index
+  }
+  if (generations[ref.index] != ref.generation ||
+      world.objects[ref.index].state == INACTIVE) {
+    return false; // Handle is stale; object already despawned
+  }
+
+  world.objects[ref.index].state = INACTIVE;
+  return true;
+}
+
+void physics_apply_player_input(Vector3 input) {
+  world.player.body.velocity = input;
+}
+
+bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
+                                int16_t omega) {
+  if (ref.index >= MAX_OBJECTS) {
+    return false; // Invalid index
+  }
+  if (generations[ref.index] != ref.generation ||
+      world.objects[ref.index].state == INACTIVE) {
+    return false; // Handle is stale; object already despawned
+  }
+
+  world.objects[ref.index].body.velocity = velocity;
+  world.objects[ref.index].body.omega = omega;
+  return true;
+}
+
+void physics_set_speed(int16_t speed) { world.speed = speed; }
+
+const PhysicsObject *physics_get_player(void) { return &world.player; }
+
+const PhysicsObject *physics_get_object(uint8_t index) {
+  if (index >= MAX_OBJECTS) {
+    return NULL; // Invalid index
+  }
+  if (world.objects[index].state == INACTIVE) {
+    return NULL; // Object is inactive
+  }
+  return &world.objects[index];
+}
+
+const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
+  if (ref.index >= MAX_OBJECTS) {
+    return NULL; // Invalid index
+  }
+  if (generations[ref.index] != ref.generation ||
+      world.objects[ref.index].state == INACTIVE) {
+    return NULL; // Handle is stale; object already despawned
+  }
+  return &world.objects[ref.index];
+}
+
+int16_t physics_get_speed(void) { return world.speed; }
+
+bool physics_is_player_dead(void) {
+  // Placeholder, need to add the following:
+  // hit detection latch
+  // fall detection, what height is good enough to be considered dead
+  return false;
+}

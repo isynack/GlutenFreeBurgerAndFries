@@ -99,18 +99,18 @@ static inline bool object_ref_is_valid(ObjectRef ref) {
   return ref.index < MAX_OBJECTS;
 }
 
-// Initialize the physics world and player object
-void physics_init(void);
-
-// Advance the physics simulation by one tick
-void tick_physics(void);
-
 // I like rust too much I'm sorry yall
 typedef enum {
   SPAWN_OK = 0,
   SPAWN_ERR_FULL,
   SPAWN_ERR_INVALID_TYPE
 } SpawnError;
+
+// Initialize the physics world and player object
+SpawnError physics_init(const PhysicsObject *object);
+
+// Advance the physics simulation by one tick
+void tick_physics(void);
 
 typedef struct {
   ObjectRef ref;
@@ -138,7 +138,7 @@ bool physics_is_player_hitting(ObjectRef ref);
 const ObjectRef *physics_get_player_hits(uint8_t *out_counts);
 
 // Set the travel speed of the world
-void physics_set_speed(int16_t speed);
+void physics_set_scroll_speed(int16_t speed);
 
 // Read-only state access for rendering & unit tests
 
@@ -153,6 +153,6 @@ const PhysicsObject *
 physics_get_object_by_ref(ObjectRef ref); // returns NULL if ref is invalid
 
 // Get the current speed of the world
-int16_t physics_get_speed(void);
+int16_t physics_get_scroll_speed(void);
 
 #endif // PHYSICS_H

@@ -12,10 +12,22 @@ static uint8_t generations[MAX_OBJECTS];
 static ObjectRef player_hits[MAX_OBJECTS];
 static uint8_t num_player_hits;
 
-void physics_init(void) {
-  // create player type
-  // set initial coordinates
-  // add to world.player
+SpawnError physics_init(const PhysicsObject *player_object) {
+  // reset everything to initial state
+  if (player_object == NULL) {
+    return SPAWN_ERR_INVALID_TYPE;
+  }
+
+  world.player = *player_object;
+  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+    world.objects[i].object.state = INACTIVE;
+    generations[i] = 0;
+  }
+
+  world.speed = 0;
+  num_player_hits = 0;
+
+  return SPAWN_OK;
 }
 
 SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
@@ -73,7 +85,13 @@ bool physics_is_player_hitting(ObjectRef ref) {
   if (!object_ref_is_valid(ref)) {
     return false; // Invalid reference
   }
-  return false; // Placeholder for now
+  for (uint8_t i = 0; i < num_player_hits; i++) {
+    if (player_hits[i].index == ref.index &&
+        player_hits[i].generation == ref.generation) {
+      return true;
+    }
+  }
+  return false;
 }
 
 const ObjectRef *physics_get_player_hits(uint8_t *out_count) {
@@ -83,7 +101,7 @@ const ObjectRef *physics_get_player_hits(uint8_t *out_count) {
   return player_hits;
 }
 
-void physics_set_speed(int16_t speed) { world.speed = speed; }
+void physics_set_scroll_speed(int16_t speed) { world.speed = speed; }
 
 const PhysicsObject *physics_get_player(void) { return &world.player; }
 
@@ -108,7 +126,7 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
   return &world.objects[ref.index];
 }
 
-int16_t physics_get_speed(void) { return world.speed; }
+int16_t physics_get_scroll_speed(void) { return world.speed; }
 
 void tick_physics(void) {
   // update player position based on velocity and speed

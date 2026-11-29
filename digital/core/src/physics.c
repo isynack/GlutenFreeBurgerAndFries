@@ -129,6 +129,8 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
 int16_t physics_get_scroll_speed(void) { return world.speed; }
 
 void tick_physics(void) {
+  num_player_hits = 0; // Reset player hits for this tick
+
   // update player position based on velocity and speed
   // update other objects' positions based on their velocities and speed
   // check collisions between player and objects

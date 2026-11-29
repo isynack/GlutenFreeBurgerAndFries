@@ -31,6 +31,18 @@
 #define MAX_VELOCITY PX_TO_FP(10)     // 10.0 px/tick (640)
 #define JUMP_VELOCITY ((int16_t)-384) // -6.0 px/tick upward impulse
 
+typedef struct {
+  uint8_t index; // Slot index in world.objects (0 .. MAX_OBJECTS - 1), or 0xFF
+                 // if invalid
+  uint8_t generation; // Incremented each time a slot is reused
+} ObjectRef;
+
+#define INVALID_OBJECT_REF ((ObjectRef){.index = 0xFFu, .generation = 0u})
+
+static inline bool object_ref_is_valid(ObjectRef ref) {
+  return ref.index < MAX_OBJECTS;
+}
+
 // Object states
 typedef enum {
   INACTIVE, // Object is inactive and does not move or collide
@@ -47,6 +59,13 @@ typedef struct {
 // RELATIVE TO ITS ORIGIN, NOT WORLD COORDINATES
 
 typedef struct {
+  ObjectRef
+      parent; // Reference to parent object, if any (for hierarchical movement)
+  Vector3 local_offset; // Local offset from parent object, if any
+} ParentedObject;
+
+typedef struct {
+  ParentedObject parented; // Optional parented object data
   Vector3 position;
   Vector3 velocity;
   int16_t theta;        // correlates to roll
@@ -92,18 +111,6 @@ typedef struct {
   RigidBody body;
   Object object;
 } PhysicsObject;
-
-typedef struct {
-  uint8_t index; // Slot index in world.objects (0 .. MAX_OBJECTS - 1), or 0xFF
-                 // if invalid
-  uint8_t generation; // Incremented each time a slot is reused
-} ObjectRef;
-
-#define INVALID_OBJECT_REF ((ObjectRef){.index = 0xFFu, .generation = 0u})
-
-static inline bool object_ref_is_valid(ObjectRef ref) {
-  return ref.index < MAX_OBJECTS;
-}
 
 // I like rust too much I'm sorry yall
 typedef enum {
@@ -165,5 +172,9 @@ physics_get_object_by_ref(ObjectRef ref); // returns NULL if ref is invalid
 
 // Get the current speed of the world
 int16_t physics_get_scroll_speed(void);
+
+// Lookup sin(theta) and cos(theta) in Q1.14 fixed point (16384 = 1.0)
+// theta is in Q10.6 degrees [0, DEG_TO_FP(360))
+// static void fp_sincos(int16_t theta_fp, int16_t *out_sin, int16_t *out_cos);
 
 #endif // PHYSICS_H

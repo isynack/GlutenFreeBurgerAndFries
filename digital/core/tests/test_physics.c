@@ -15,71 +15,73 @@ const Object player_obj = {
 };
 
 void test_physics_spawn(void) {
-  // test spawning an object
-  PhysicsObject collectable = {
-      .object = collectable_obj,
-      .body = {.position = {10, 10, 10},
-               .velocity = {0, 0, 0},
-               .theta = 0,
-               .omega = 0},
-  };
-  ObjectRef ref[MAX_OBJECTS];
-  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+    // test spawning an object
+    PhysicsObject collectable = {
+        .object = collectable_obj,
+        .body = {.position = {10, 10, 10},
+                 .velocity = {0, 0, 0},
+                 .theta = 0,
+                 .omega = 0},
+    };
+    ObjectRef ref[MAX_OBJECTS];
+    for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+        SpawnResult spawn_result = physics_spawn_object(&collectable);
+        assert(spawn_result.err == SPAWN_OK);
+        ref[i] = spawn_result.ref;
+    }
+    printf("All spawn tests passed!\n");
+
+    // check that spawning another object fails due to full world
     SpawnResult spawn_result = physics_spawn_object(&collectable);
-    assert(spawn_result.err == SPAWN_OK);
-    ref[i] = spawn_result.ref;
-  }
-  printf("All spawn tests passed!\n");
+    assert(spawn_result.err == SPAWN_ERR_FULL);
+    printf("Spawn full world test passed!\n");
 
-  // check that spawning another object fails due to full world
-  SpawnResult spawn_result = physics_spawn_object(&collectable);
-  assert(spawn_result.err == SPAWN_ERR_FULL);
-  printf("Spawn full world test passed!\n");
+    // test despawning the object
+    [[maybe_unused]] bool despawn_result =
+        physics_despawn_object(spawn_result.ref);
+    assert(despawn_result == false); // Should fail because the ref is invalid
+    printf("Despawn invalid ref test passed!\n");
 
-  // test despawning the object
-  [[maybe_unused]] bool despawn_result = physics_despawn_object(spawn_result.ref);
-  assert(despawn_result == false); // Should fail because the ref is invalid
-  printf("Despawn invalid ref test passed!\n");
+    // despawn all objects
+    for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+        [[maybe_unused]] bool despawn_result = physics_despawn_object(ref[i]);
+        assert(despawn_result == true);
+    }
+    printf("All despawn tests passed!\n");
 
-  // despawn all objects
-  for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
-    [[maybe_unused]] bool despawn_result = physics_despawn_object(ref[i]);
-    assert(despawn_result == true);
-  }
-  printf("All despawn tests passed!\n");
+    // check if all objects are despawned
+    assert(physics_get_num_objects() == 0);
+    printf("All objects despawned test passed!\n");
 
-  // check if all objects are despawned
-  assert(physics_get_num_objects() == 0);
-  printf("All objects despawned test passed!\n");
+    // check that despawning an already despawned object fails
+    [[maybe_unused]] bool despawn_result_invalid =
+        physics_despawn_object(ref[0]);
+    assert(despawn_result_invalid == false);
+    printf("Despawn already despawned object test passed!\n");
 
-  // check that despawning an already despawned object fails
-  [[maybe_unused]] bool despawn_result_invalid = physics_despawn_object(ref[0]);
-  assert(despawn_result_invalid == false);
-  printf("Despawn already despawned object test passed!\n");
-
-  printf("All physics spawn/despawn tests passed!\n");
+    printf("All physics spawn/despawn tests passed!\n");
 }
 
 int main(void) {
 
-  // No tests yet, gotta finish the physics engine first. For now, just make
-  // sure the header compiles.
+    // No tests yet, gotta finish the physics engine first. For now, just make
+    // sure the header compiles.
 
-  // test physics init
-  PhysicsObject player_object = {
-      .object = player_obj,
-      .body = {.position = {0, 0, 0},
-               .velocity = {0, 0, 0},
-               .theta = 0,
-               .omega = 0},
-  };
-  [[maybe_unused]] SpawnError res = physics_init(&player_object);
-  assert(res == SPAWN_OK);
+    // test physics init
+    PhysicsObject player_object = {
+        .object = player_obj,
+        .body = {.position = {0, 0, 0},
+                 .velocity = {0, 0, 0},
+                 .theta = 0,
+                 .omega = 0},
+    };
+    [[maybe_unused]] SpawnError res = physics_init(&player_object);
+    assert(res == SPAWN_OK);
 
-  printf("Physics init test passed!\n");
+    printf("Physics init test passed!\n");
 
-  test_physics_spawn();
+    test_physics_spawn();
 
-  printf("All physics tests passed!\n");
-  return 0;
+    printf("All physics tests passed!\n");
+    return 0;
 }

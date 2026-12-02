@@ -32,91 +32,91 @@
 #define JUMP_VELOCITY ((int16_t)-384) // -6.0 px/tick upward impulse
 
 typedef struct {
-  uint8_t index; // Slot index in world.objects (0 .. MAX_OBJECTS - 1), or 0xFF
-                 // if invalid
-  uint8_t generation; // Incremented each time a slot is reused
+    uint8_t index; // Slot index in world.objects (0 .. MAX_OBJECTS - 1), or
+                   // 0xFF if invalid
+    uint8_t generation; // Incremented each time a slot is reused
 } ObjectRef;
 
 #define INVALID_OBJECT_REF ((ObjectRef){.index = 0xFFu, .generation = 0u})
 
 static inline bool object_ref_is_valid(ObjectRef ref) {
-  return ref.index < MAX_OBJECTS;
+    return ref.index < MAX_OBJECTS;
 }
 
 // Object states
 typedef enum {
-  INACTIVE, // Object is inactive and does not move or collide
-  ACTIVE,   // Object is active rigid body and is affected by physics
-  STATIC,   // Object is static and does not move, but can be collided with
-  GHOST,    // Object is a ghost and can move but does not collide
+    INACTIVE, // Object is inactive and does not move or collide
+    ACTIVE,   // Object is active rigid body and is affected by physics
+    STATIC,   // Object is static and does not move, but can be collided with
+    GHOST,    // Object is a ghost and can move but does not collide
 } ObjectState;
 
 // 3D vector,
 typedef struct {
-  int16_t x, y, z;
+    int16_t x, y, z;
 } Vector3;
 
 // RELATIVE TO ITS ORIGIN, NOT WORLD COORDINATES
 
 typedef struct {
-  ObjectRef
-      parent; // Reference to parent object, if any (for hierarchical movement)
-  Vector3 local_offset; // Local offset from parent object, if any
+    ObjectRef parent; // Reference to parent object, if any (for hierarchical
+                      // movement)
+    Vector3 local_offset; // Local offset from parent object, if any
 } ParentedObject;
 
 typedef struct {
-  ParentedObject parented; // Optional parented object data
-  Vector3 position;
-  Vector3 velocity;
-  int16_t theta;        // correlates to roll
-  int16_t omega;        // angular velocity of roll
-  bool gravity_enabled; // If true, object is affected by gravity
-  bool drag_enabled;    // If true, object is affected by drag
+    ParentedObject parented; // Optional parented object data
+    Vector3 position;
+    Vector3 velocity;
+    int16_t theta;        // correlates to roll
+    int16_t omega;        // angular velocity of roll
+    bool gravity_enabled; // If true, object is affected by gravity
+    bool drag_enabled;    // If true, object is affected by drag
 } RigidBody;
 
 // I finally get to use a tagged union :)
 typedef enum {
-  CIRCLE = 0,
-  RECTANGLE,
-  RAMP, // Sloped triangular prism for jump ramps
-  DIAMOND,
+    CIRCLE = 0,
+    RECTANGLE,
+    RAMP, // Sloped triangular prism for jump ramps
+    DIAMOND,
 } ColliderType;
 
 typedef struct {
-  union {
-    struct {
-      int16_t radius;
-    } circle;
-    struct {
-      int16_t half_w, half_h, half_d; // 3D axis-aligned box
-    } rectangle;
-    struct {
-      int16_t half_w; // Lane width (X)
-      int16_t height; // Peak height at the top of the ramp (Y or Z)
-      int16_t length; // Forward run length along scroll axis (Z or Y)
-    } ramp;
-    struct {
-      int16_t half_w, half_h, half_d; // 3D axis-aligned diamond prism
-    } diamond;
-  } shape;
-  ColliderType type;
+    union {
+        struct {
+            int16_t radius;
+        } circle;
+        struct {
+            int16_t half_w, half_h, half_d; // 3D axis-aligned box
+        } rectangle;
+        struct {
+            int16_t half_w; // Lane width (X)
+            int16_t height; // Peak height at the top of the ramp (Y or Z)
+            int16_t length; // Forward run length along scroll axis (Z or Y)
+        } ramp;
+        struct {
+            int16_t half_w, half_h, half_d; // 3D axis-aligned diamond prism
+        } diamond;
+    } shape;
+    ColliderType type;
 } Collider;
 
 typedef struct {
-  ObjectState state;
-  Collider collider;
+    ObjectState state;
+    Collider collider;
 } Object;
 
 typedef struct {
-  RigidBody body;
-  Object object;
+    RigidBody body;
+    Object object;
 } PhysicsObject;
 
 // I like rust too much I'm sorry yall
 typedef enum {
-  SPAWN_OK = 0,
-  SPAWN_ERR_FULL,
-  SPAWN_ERR_INVALID_TYPE
+    SPAWN_OK = 0,
+    SPAWN_ERR_FULL,
+    SPAWN_ERR_INVALID_TYPE
 } SpawnError;
 
 // Initialize the physics world and player object
@@ -126,8 +126,8 @@ SpawnError physics_init(const PhysicsObject *object);
 void tick_physics(void);
 
 typedef struct {
-  ObjectRef ref;
-  SpawnError err;
+    ObjectRef ref;
+    SpawnError err;
 } SpawnResult;
 
 // Spawn a new object in the world

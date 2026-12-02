@@ -160,7 +160,7 @@ static void integrate_velocities(RigidBody *body) {
   if (body->drag_enabled) {
     int16_t drag = (int16_t)(body->velocity.x / 16);
     if (drag == 0 && body->velocity.x != 0) {
-      body->velocity.x = body->velocity.x + ((body->velocity.x > 0) ? -1 : 1);
+      body->velocity.x = (int16_t)(body->velocity.x + ((body->velocity.x > 0) ? -1 : 1));
     } else {
       body->velocity.x = body->velocity.x - drag;
     }

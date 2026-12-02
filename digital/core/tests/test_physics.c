@@ -37,13 +37,13 @@ void test_physics_spawn(void) {
   printf("Spawn full world test passed!\n");
 
   // test despawning the object
-  bool despawn_result = physics_despawn_object(spawn_result.ref);
+  [[maybe_unused]] bool despawn_result = physics_despawn_object(spawn_result.ref);
   assert(despawn_result == false); // Should fail because the ref is invalid
   printf("Despawn invalid ref test passed!\n");
 
   // despawn all objects
   for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
-    bool despawn_result = physics_despawn_object(ref[i]);
+    [[maybe_unused]] bool despawn_result = physics_despawn_object(ref[i]);
     assert(despawn_result == true);
   }
   printf("All despawn tests passed!\n");
@@ -53,7 +53,7 @@ void test_physics_spawn(void) {
   printf("All objects despawned test passed!\n");
 
   // check that despawning an already despawned object fails
-  bool despawn_result_invalid = physics_despawn_object(ref[0]);
+  [[maybe_unused]] bool despawn_result_invalid = physics_despawn_object(ref[0]);
   assert(despawn_result_invalid == false);
   printf("Despawn already despawned object test passed!\n");
 
@@ -73,7 +73,7 @@ int main(void) {
                .theta = 0,
                .omega = 0},
   };
-  SpawnError res = physics_init(&player_object);
+  [[maybe_unused]] SpawnError res = physics_init(&player_object);
   assert(res == SPAWN_OK);
 
   printf("Physics init test passed!\n");

@@ -179,37 +179,19 @@ static void integrate_velocities(RigidBody *body) {
     }
 }
 
-// had to get help here with the 2D rotation math
+// I UNDERSTAND THIS NOW!!!!!
 static void follow_parent(RigidBody *child, const RigidBody *parent) {
-    int16_t s = 0;
-    int16_t c = 16384; // cos(0) = 1.0 in Q1.14 fixed point
+    Vector2 offset = {child->parented.local_offset.x,
+                      child->parented.local_offset.y};
+    Vector2 rotated = fp6_rotate_vector_2d(offset, parent->theta);
 
-    if (parent->theta != 0) {
-        fp_sincos(parent->theta, &s, &c);
-    }
-
-    // Rotate (local_offset.x, local_offset.y) by parent->theta around Z axis
-    // Use int32_t intermediate so Q10.6 * Q1.14 (Q11.20) never overflows, then
-    // >> 14 back to Q10.6
-    int16_t rot_x = (int16_t)(((int32_t)child->parented.local_offset.x * c -
-                               (int32_t)child->parented.local_offset.y * s) >>
-                              14);
-    int16_t rot_y = (int16_t)(((int32_t)child->parented.local_offset.x * s +
-                               (int32_t)child->parented.local_offset.y * c) >>
-                              14);
-
-    // Write final world coordinates into child->position
-    child->position.x = (int16_t)(parent->position.x + rot_x);
-    child->position.y = (int16_t)(parent->position.y + rot_y);
+    child->position.x = (fp6_t)(parent->position.x + rotated.x);
+    child->position.y = (fp6_t)(parent->position.y + rotated.y);
     child->position.z =
-        (int16_t)(parent->position.z + child->parented.local_offset.z);
+        (fp6_t)(parent->position.z + child->parented.local_offset.z);
 
-    // Inherit parent roll so child sprite tilts with the platform
-    child->theta = (int16_t)((parent->theta + child->theta + child->omega) %
-                             DEG_TO_FP(360));
-    if (child->theta < 0) {
-        child->theta = (int16_t)(child->theta + DEG_TO_FP(360));
-    }
+    child->theta =
+        fp6_angle_wrap((fp6_t)(parent->theta + child->theta + child->omega));
 }
 
 void tick_physics_integrate_velocities(void) {

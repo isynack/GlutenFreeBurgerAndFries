@@ -28,13 +28,28 @@ static int16_t sin_from_idx(uint8_t idx) {
 
 void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos) {
     // Normalize theta_fp to [0, DEG_TO_FP(360))
-    int32_t norm = theta_fp % DEG_TO_FP(360);
-    if (norm < 0) {
-        norm += DEG_TO_FP(360);
-    }
+    uint16_t norm = (uint16_t)fp6_angle_wrap(theta_fp);
 
     // Map [0, 23040) -> [0, 255]
-    uint8_t idx = (uint8_t)((norm * 256) / DEG_TO_FP(360));
+    uint8_t idx = (uint8_t)(norm / 90u);
+
     *out_sin = sin_from_idx(idx);
     *out_cos = sin_from_idx((uint8_t)(idx + 64u)); // cos(x) = sin(x + 90 deg)
+}
+
+Vector2 fp6_rotate_vector_2d(Vector2 v, fp6_t theta) {
+    if (theta == 0) {
+        return v;
+    }
+
+    q14_t s, c;
+    fp_sincos(theta, &s, &c);
+
+    // Standard 2D rotation matrix (thanks dynamics class)
+    // x' = x * cos(theta) - y * sin(theta)
+    // y' = x * sin(theta) + y * cos(theta)
+    Vector2 out;
+    out.x = (fp6_t)(fp6_mul_q14(v.x, c) - fp6_mul_q14(v.y, s));
+    out.y = (fp6_t)(fp6_mul_q14(v.x, s) + fp6_mul_q14(v.y, c));
+    return out;
 }

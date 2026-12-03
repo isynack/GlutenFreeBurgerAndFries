@@ -80,6 +80,29 @@ static inline fp6_t fp6_angle_wrap(fp6_t theta) {
     return wrapped;
 }
 
+static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
+    if (n <= 0) {
+        return 0;
+    }
+    uint32_t rem = (uint32_t)n;
+    uint32_t root = 0;
+    uint32_t bit = 1uL << 30;
+
+    while (bit > rem) {
+        bit >>= 2;
+    }
+    while (bit != 0) {
+        if (rem >= root + bit) {
+            rem -= root + bit;
+            root = (root >> 1) + bit;
+        } else {
+            root >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (fp6_t)root;
+}
+
 void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos);
 
 Vector2 fp6_rotate_vector_2d(Vector2 v, fp6_t theta);

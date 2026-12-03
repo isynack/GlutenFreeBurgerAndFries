@@ -9,6 +9,7 @@
 #ifndef PHYSICS_H
 #define PHYSICS_H
 
+#include "fp_math.h"
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -18,14 +19,6 @@
 
 // BECAUSE ITS A PIC24F, HAVE TO USE FIXEDPOINT THEN CONVERT TO PIXELS FOR
 // RENDERING.
-
-#define FP_SHIFT 6
-#define FP_SCALE (1 << FP_SHIFT) // 64 sub-pixels = 1 pixel
-
-#define PX_TO_FP(px) ((int16_t)((px) * FP_SCALE))
-#define FP_TO_PX(fp) ((int16_t)((fp) >> FP_SHIFT))
-#define DEG_TO_FP(deg) ((int16_t)((deg) * FP_SCALE))
-#define FP_TO_DEG(fp) ((int16_t)((fp) >> FP_SHIFT))
 
 #define GRAVITY ((int16_t)32)         // 0.5 px/tick^2
 #define MAX_VELOCITY PX_TO_FP(10)     // 10.0 px/tick (640)
@@ -50,11 +43,6 @@ typedef enum {
     STATIC,   // Object is static and does not move, but can be collided with
     GHOST,    // Object is a ghost and can move but does not collide
 } ObjectState;
-
-// 3D vector,
-typedef struct {
-    int16_t x, y, z;
-} Vector3;
 
 // RELATIVE TO ITS ORIGIN, NOT WORLD COORDINATES
 

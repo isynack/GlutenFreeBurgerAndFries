@@ -160,12 +160,8 @@ static void integrate_velocities(RigidBody *body) {
     if (body->drag_enabled) {
         int16_t drag = (int16_t)(body->velocity.x / 16);
         if (drag == 0 && body->velocity.x != 0) {
-            // If the velocity is greater than zero, decrease, else increase
-            // Do nothing if it is already zero
-            if (body->velocity.x > 0)
-                body->velocity.x--;
-            else if (body->velocity.x < 0)
-                body->velocity.x++;
+            body->velocity.x =
+                body->velocity.x + ((body->velocity.x > 0) ? -1 : 1);
         } else {
             body->velocity.x = body->velocity.x - drag;
         }
@@ -181,44 +177,6 @@ static void integrate_velocities(RigidBody *body) {
     if (body->theta < 0) {
         body->theta = (int16_t)(body->theta + DEG_TO_FP(360));
     }
-}
-
-static const int16_t SIN_Q14[65] = {
-    0,     402,   804,   1205,  1606,  2006,  2404,  2801,  3196,  3590,  3981,
-    4370,  4756,  5139,  5520,  5897,  6270,  6639,  7005,  7366,  7723,  8076,
-    8423,  8765,  9102,  9434,  9760,  10080, 10394, 10702, 11003, 11297, 11585,
-    11866, 12140, 12406, 12665, 12916, 13160, 13395, 13623, 13842, 14053, 14256,
-    14449, 14635, 14811, 14978, 15137, 15286, 15426, 15557, 15679, 15791, 15893,
-    15986, 16069, 16143, 16207, 16261, 16305, 16340, 16364, 16379, 16384};
-
-static int16_t sin_from_idx(uint8_t idx) {
-    // idx is in [0, 255] representing [0, 360) degrees
-    uint8_t quadrant = (uint8_t)(idx >> 6);
-    uint8_t offset = (uint8_t)(idx & 63u);
-
-    switch (quadrant) {
-    case 0:
-        return SIN_Q14[offset];
-    case 1:
-        return SIN_Q14[64u - offset];
-    case 2:
-        return (int16_t)(-SIN_Q14[offset]);
-    default:
-        return (int16_t)(-SIN_Q14[64u - offset]);
-    }
-}
-
-static void fp_sincos(int16_t theta_fp, int16_t *out_sin, int16_t *out_cos) {
-    // Normalize theta_fp to [0, DEG_TO_FP(360))
-    int32_t norm = theta_fp % DEG_TO_FP(360);
-    if (norm < 0) {
-        norm += DEG_TO_FP(360);
-    }
-
-    // Map [0, 23040) -> [0, 255]
-    uint8_t idx = (uint8_t)((norm * 256) / DEG_TO_FP(360));
-    *out_sin = sin_from_idx(idx);
-    *out_cos = sin_from_idx((uint8_t)(idx + 64u)); // cos(x) = sin(x + 90 deg)
 }
 
 // had to get help here with the 2D rotation math
@@ -247,7 +205,8 @@ static void follow_parent(RigidBody *child, const RigidBody *parent) {
         (int16_t)(parent->position.z + child->parented.local_offset.z);
 
     // Inherit parent roll so child sprite tilts with the platform
-    child->theta = (int16_t)((parent->theta + child->omega) % DEG_TO_FP(360));
+    child->theta = (int16_t)((parent->theta + child->theta + child->omega) %
+                             DEG_TO_FP(360));
     if (child->theta < 0) {
         child->theta = (int16_t)(child->theta + DEG_TO_FP(360));
     }
@@ -297,6 +256,28 @@ void tick_physics_integrate_velocities(void) {
         }
     }
 }
+
+// static bool collide_objects(const PhysicsObject *a, const PhysicsObject *b,
+//                             bool resolve) {}
+
+// void tick_physics_check_collisions(void) {
+//     num_player_hits = 0; // Reset player hits for this tick
+
+//     // Check collisions between player and objects
+//     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
+//         PhysicsObject *obj = &world.objects[i];
+//         if (obj->object.state == INACTIVE) {
+//             continue;
+//         }
+
+//         if (collide_objects(&world.player, obj, true)) {
+//             if (num_player_hits < MAX_OBJECTS) {
+//                 player_hits[num_player_hits++] =
+//                     (ObjectRef){.index = i, .generation = generations[i]};
+//             }
+//         }
+//     }
+// }
 
 void tick_physics(void) {
     num_player_hits = 0; // Reset player hits for this tick

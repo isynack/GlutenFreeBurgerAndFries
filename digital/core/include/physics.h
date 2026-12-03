@@ -9,6 +9,7 @@
 #ifndef PHYSICS_H
 #define PHYSICS_H
 
+#include "collision.h"
 #include "fp_math.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -61,34 +62,6 @@ typedef struct {
     bool gravity_enabled; // If true, object is affected by gravity
     bool drag_enabled;    // If true, object is affected by drag
 } RigidBody;
-
-// I finally get to use a tagged union :)
-typedef enum {
-    CIRCLE = 0,
-    RECTANGLE,
-    RAMP, // Sloped triangular prism for jump ramps
-    DIAMOND,
-} ColliderType;
-
-typedef struct {
-    union {
-        struct {
-            int16_t radius;
-        } circle;
-        struct {
-            int16_t half_w, half_h, half_d; // 3D axis-aligned box
-        } rectangle;
-        struct {
-            int16_t half_w; // Lane width (X)
-            int16_t height; // Peak height at the top of the ramp (Y or Z)
-            int16_t length; // Forward run length along scroll axis (Z or Y)
-        } ramp;
-        struct {
-            int16_t half_w, half_h, half_d; // 3D axis-aligned diamond prism
-        } diamond;
-    } shape;
-    ColliderType type;
-} Collider;
 
 typedef struct {
     ObjectState state;

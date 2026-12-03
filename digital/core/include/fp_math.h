@@ -103,6 +103,8 @@ static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
     return (fp6_t)root;
 }
 
+static inline fp6_pro_t abs_pro(fp6_pro_t v) { return (v < 0) ? -v : v; }
+
 void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos);
 
 Vector2 fp6_rotate_vector_2d(Vector2 v, fp6_t theta);

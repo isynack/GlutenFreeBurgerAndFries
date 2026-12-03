@@ -33,6 +33,12 @@ typedef struct {
     ColliderType type;
 } Collider;
 
+typedef struct {
+    bool hit;
+    Vector3 normal; // Push-out direction for A
+    Vector3 delta;  // Exact translation vector to separate A from B
+} ContactInfo;
+
 // Closest point on (or inside) collider at `pos` to world-space point `pt`
 Vector3 collision_closest_point(const Collider *col, Vector3 pos, Vector3 pt);
 

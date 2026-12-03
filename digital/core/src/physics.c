@@ -2,66 +2,156 @@
 #include <stddef.h>
 
 typedef struct {
-    PhysicsObject player;
+    PhysicsObject players[MAX_PLAYERS];
     PhysicsObject objects[MAX_OBJECTS];
     int16_t speed;
 } PhysicsWorld;
 
 static PhysicsWorld world;
 // making sure dead references dont hit
-static uint8_t generations[MAX_OBJECTS];
+static uint8_t object_generations[MAX_OBJECTS];
+static uint8_t player_generations[MAX_PLAYERS];
 // references to objects that the player is currently colliding with
 // refreshed every tick
-static ObjectRef player_hits[MAX_OBJECTS];
-static uint8_t num_player_hits;
+static ObjectRef player_hits[MAX_PLAYERS][MAX_OBJECTS];
+static uint8_t num_player_hits[MAX_PLAYERS];
 
-SpawnError physics_init(const PhysicsObject *player_object) {
-    // reset everything to initial state
-    if (player_object == NULL) {
-        return SPAWN_ERR_INVALID_TYPE;
+SpawnError physics_init(void) {
+
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        world.players[i].object.state = INACTIVE;
+        num_player_hits[i] = 0;
+        player_generations[i] = 0;
     }
-
-    world.player = *player_object;
     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
         world.objects[i].object.state = INACTIVE;
-        generations[i] = 0;
+        object_generations[i] = 0;
     }
 
     world.speed = 0;
-    num_player_hits = 0;
 
     return SPAWN_OK;
 }
 
-SpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
+PlayerSpawnResult physics_spawn_player(const PhysicsObject *player) {
+    if (player == NULL) {
+        return (PlayerSpawnResult){.ref = INVALID_PLAYER_REF,
+                                   .err = SPAWN_ERR_INVALID_TYPE};
+    }
+
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        if (world.players[i].object.state == INACTIVE) {
+            world.players[i] = *player;
+            player_generations[i]++;
+            return (PlayerSpawnResult){
+                .ref = (PlayerRef){.index = i,
+                                   .generation = player_generations[i]},
+                .err = SPAWN_OK};
+        }
+    }
+
+    return (PlayerSpawnResult){.ref = INVALID_PLAYER_REF,
+                               .err = SPAWN_ERR_FULL};
+}
+
+ObjectSpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
     if (template_obj == NULL) {
-        return (SpawnResult){.ref = INVALID_OBJECT_REF,
-                             .err = SPAWN_ERR_INVALID_TYPE};
+        return (ObjectSpawnResult){.ref = INVALID_OBJECT_REF,
+                                   .err = SPAWN_ERR_INVALID_TYPE};
     }
 
     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
         if (world.objects[i].object.state == INACTIVE) {
             world.objects[i] = *template_obj;
-            generations[i]++; // Bump generation on every spawn
-            return (SpawnResult){
-                .ref = (ObjectRef){.index = i, .generation = generations[i]},
+            object_generations[i]++; // Bump generation on every spawn
+            return (ObjectSpawnResult){
+                .ref = (ObjectRef){.index = i,
+                                   .generation = object_generations[i]},
                 .err = SPAWN_OK};
         }
     }
 
-    return (SpawnResult){.ref = INVALID_OBJECT_REF, .err = SPAWN_ERR_FULL};
+    return (ObjectSpawnResult){.ref = INVALID_OBJECT_REF,
+                               .err = SPAWN_ERR_FULL};
+}
+
+PhysicsObject *physics_get_player_by_ref_mut(PlayerRef ref) {
+    if (!object_ref_is_valid(ref)) {
+        return NULL; // Invalid index
+    }
+    if (player_generations[ref.index] != ref.generation ||
+        world.players[ref.index].object.state == INACTIVE) {
+        return NULL; // Handle is stale; player already despawned
+    }
+    return &world.players[ref.index];
+}
+
+uint8_t *physics_get_num_player_hits_mut(PlayerRef ref) {
+    if (!object_ref_is_valid(ref)) {
+        return 0; // Invalid index
+    }
+    if (player_generations[ref.index] != ref.generation ||
+        world.players[ref.index].object.state == INACTIVE) {
+        return 0; // Handle is stale; player already despawned
+    }
+    return &num_player_hits[ref.index];
+}
+
+ObjectRef *physics_get_player_hits_mut(PlayerRef ref, uint8_t *out_count) {
+    if (!object_ref_is_valid(ref)) {
+        if (out_count != NULL) {
+            *out_count = 0;
+        }
+        return NULL; // Invalid index
+    }
+    if (player_generations[ref.index] != ref.generation ||
+        world.players[ref.index].object.state == INACTIVE) {
+        if (out_count != NULL) {
+            *out_count = 0;
+        }
+        return NULL; // Handle is stale; player already despawned
+    }
+    if (out_count != NULL) {
+        *out_count = num_player_hits[ref.index];
+    }
+    return player_hits[ref.index];
+}
+
+PhysicsObject *physics_get_object_by_ref_mut(ObjectRef ref) {
+    if (!object_ref_is_valid(ref)) {
+        return NULL; // Invalid index
+    }
+    if (object_generations[ref.index] != ref.generation ||
+        world.objects[ref.index].object.state == INACTIVE) {
+        return NULL; // Handle is stale; object already despawned
+    }
+    return &world.objects[ref.index];
+}
+
+bool physics_despawn_player(PlayerRef ref) {
+    PhysicsObject *player = physics_get_player_by_ref_mut(ref);
+    if (player == NULL) {
+        return false; // Invalid reference or already despawned
+    }
+
+    player->object.state = INACTIVE;
+    return true;
 }
 
 bool physics_despawn_object(ObjectRef ref) {
-    if (!object_ref_is_valid(ref)) {
-        return false; // Invalid index
-    }
-    if (generations[ref.index] != ref.generation ||
-        world.objects[ref.index].object.state == INACTIVE) {
-        return false; // Handle is stale; object already despawned
+    PhysicsObject *obj = physics_get_object_by_ref_mut(ref);
+    if (obj == NULL) {
+        return false; // Invalid reference or already despawned
     }
 
-    world.objects[ref.index].object.state = INACTIVE;
+    obj->object.state = INACTIVE;
+    return true;
+}
+
+bool physics_despawn_all_players(void) {
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        world.players[i].object.state = INACTIVE;
+    }
     return true;
 }
 
@@ -70,6 +160,16 @@ bool physics_despawn_all_objects(void) {
         world.objects[i].object.state = INACTIVE;
     }
     return true;
+}
+
+uint8_t physics_get_num_players(void) {
+    uint8_t count = 0;
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        if (world.players[i].object.state != INACTIVE) {
+            count++;
+        }
+    }
+    return count;
 }
 
 uint8_t physics_get_num_objects(void) {
@@ -82,48 +182,50 @@ uint8_t physics_get_num_objects(void) {
     return count;
 }
 
-void physics_apply_player_input(Vector3 input) {
-    world.player.body.velocity = input;
+void physics_apply_player_input(PlayerRef player, Vector3 input) {
+    PhysicsObject *player_obj = physics_get_player_by_ref_mut(player);
+    if (player_obj == NULL) {
+        return; // Invalid reference or already despawned
+    }
+
+    player_obj->body.velocity = input;
 }
 
 bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
                                 int16_t omega) {
-    if (!object_ref_is_valid(ref)) {
-        return false; // Invalid reference
+    PhysicsObject *obj = physics_get_object_by_ref_mut(ref);
+    if (obj == NULL) {
+        return false; // Invalid reference or already despawned
     }
-    if (generations[ref.index] != ref.generation ||
-        world.objects[ref.index].object.state == INACTIVE) {
-        return false; // Handle is stale; object already despawned
-    }
-
-    world.objects[ref.index].body.velocity = velocity;
-    world.objects[ref.index].body.omega = omega;
+    obj->body.velocity = velocity;
+    obj->body.omega = omega;
     return true;
 }
 
-bool physics_is_player_hitting(ObjectRef ref) {
-    if (!object_ref_is_valid(ref)) {
-        return false; // Invalid reference
+bool physics_is_player_hitting(PlayerRef player, ObjectRef ref) {
+    uint8_t count = physics_get_num_player_hits(player);
+    if (count == 0) {
+        return false;
     }
-    for (uint8_t i = 0; i < num_player_hits; i++) {
-        if (player_hits[i].index == ref.index &&
-            player_hits[i].generation == ref.generation) {
+    ObjectRef *hits = physics_get_player_hits_mut(player, NULL);
+    for (uint8_t i = 0; i < count; i++) {
+        if (hits[i].index == ref.index &&
+            hits[i].generation == ref.generation) {
             return true;
         }
     }
     return false;
 }
 
-const ObjectRef *physics_get_player_hits(uint8_t *out_count) {
-    if (out_count != NULL) {
-        *out_count = num_player_hits;
-    }
-    return player_hits;
+const ObjectRef *physics_get_player_hits(PlayerRef player, uint8_t *out_count) {
+    return physics_get_player_hits_mut(player, out_count);
 }
 
 void physics_set_scroll_speed(int16_t speed) { world.speed = speed; }
 
-const PhysicsObject *physics_get_player(void) { return &world.player; }
+const PhysicsObject *physics_get_player_by_ref(PlayerRef player) {
+    return physics_get_player_by_ref_mut(player);
+}
 
 const PhysicsObject *physics_get_object(uint8_t index) {
     if (index >= MAX_OBJECTS) {
@@ -139,7 +241,7 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
     if (ref.index >= MAX_OBJECTS) {
         return NULL; // Invalid index
     }
-    if (generations[ref.index] != ref.generation ||
+    if (object_generations[ref.index] != ref.generation ||
         world.objects[ref.index].object.state == INACTIVE) {
         return NULL; // Handle is stale; object already despawned
     }
@@ -194,15 +296,46 @@ static void follow_parent(RigidBody *child, const RigidBody *parent) {
         fp6_angle_wrap((fp6_t)(parent->theta + child->theta + child->omega));
 }
 
+static bool object_moves(const ObjectState *state) {
+    switch (*state) {
+    case INACTIVE:
+    case STATIC:
+        return false;
+    case ACTIVE:
+    case GHOST:
+        return true;
+    default:
+        return false;
+    }
+}
+
+static bool object_collides(const ObjectState *state) {
+    switch (*state) {
+    case INACTIVE:
+    case GHOST:
+        return false;
+    case ACTIVE:
+    case STATIC:
+        return true;
+    default:
+        return false;
+    }
+}
+
 void tick_physics_integrate_velocities(void) {
     // integrate player velocity and position
     // Player integration
-    integrate_velocities(&world.player.body);
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        PhysicsObject *player = &world.players[i];
+        if (object_moves(&player->object.state)) {
+            integrate_velocities(&player->body);
+        }
+    }
 
     // Independent objects (integrate velocity + world scroll)
     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
         PhysicsObject *obj = &world.objects[i];
-        if (obj->object.state == INACTIVE) {
+        if (!object_moves(&obj->object.state)) {
             continue;
         }
 
@@ -215,7 +348,7 @@ void tick_physics_integrate_velocities(void) {
             continue;
         }
 
-        if (obj->object.state == ACTIVE || obj->object.state == GHOST) {
+        if (object_moves(&obj->object.state)) {
             integrate_velocities(&obj->body);
         }
 
@@ -239,7 +372,8 @@ void tick_physics_integrate_velocities(void) {
     }
 }
 
-// static bool collide_objects(const PhysicsObject *a, const PhysicsObject *b,
+// static bool collide_objects(const PhysicsObject *a, const PhysicsObject
+// *b,
 //                             bool resolve) {}
 
 // void tick_physics_check_collisions(void) {
@@ -255,14 +389,21 @@ void tick_physics_integrate_velocities(void) {
 //         if (collide_objects(&world.player, obj, true)) {
 //             if (num_player_hits < MAX_OBJECTS) {
 //                 player_hits[num_player_hits++] =
-//                     (ObjectRef){.index = i, .generation = generations[i]};
+//                     (ObjectRef){.index = i, .generation =
+//                     generations[i]};
 //             }
 //         }
 //     }
 // }
 
+void reset_player_hits(void) {
+    for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
+        num_player_hits[i] = 0;
+    }
+}
+
 void tick_physics(void) {
-    num_player_hits = 0; // Reset player hits for this tick
+    reset_player_hits();
 
     // update player position based on velocity and speed
     tick_physics_integrate_velocities();

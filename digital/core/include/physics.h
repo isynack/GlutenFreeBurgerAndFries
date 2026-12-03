@@ -56,8 +56,8 @@ typedef struct {
     ParentedObject parented; // Optional parented object data
     Vector3 position;
     Vector3 velocity;
-    int16_t theta;        // correlates to roll
-    int16_t omega;        // angular velocity of roll
+    fp6_t theta;          // correlates to roll
+    fp6_t omega;          // angular velocity of roll
     bool gravity_enabled; // If true, object is affected by gravity
     bool drag_enabled;    // If true, object is affected by drag
 } RigidBody;

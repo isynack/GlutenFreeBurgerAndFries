@@ -114,6 +114,11 @@ static inline Vector3 vec3_subtract(Vector3 a, Vector3 b) {
     return (Vector3){.x = a.x - b.x, .y = a.y - b.y, .z = a.z - b.z};
 }
 
+static inline Vector3 vec3_abs(Vector3 vec) {
+    return (Vector3){
+        .x = fp6_abs(vec.x), .y = fp6_abs(vec.y), .z = fp6_abs(vec.z)};
+}
+
 static inline bool vec3_is_zero(Vector3 vec) {
     return (vec.x == 0 && vec.y == 0 && vec.z == 0);
 }

@@ -286,6 +286,21 @@ ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
 
     res.delta = vec3_subtract(skin_b, skin_a);
 
+    // check if Rect vs Rect to move to smallest side if corner collision
+    if (a->type == RECTANGLE && b->type == RECTANGLE) {
+        Vector3 delta_abs = vec3_abs(res.delta);
+        if (delta_abs.x <= delta_abs.y && delta_abs.x <= delta_abs.z) {
+            res.delta.y = 0;
+            res.delta.z = 0;
+        } else if (delta_abs.y <= delta_abs.x && delta_abs.y <= delta_abs.z) {
+            res.delta.x = 0;
+            res.delta.z = 0;
+        } else {
+            res.delta.x = 0;
+            res.delta.y = 0;
+        }
+    }
+
     if (vec3_is_zero(res.delta)) {
         res.unknown_delta = true;
     }

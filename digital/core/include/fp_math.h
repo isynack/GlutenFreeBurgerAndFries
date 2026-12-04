@@ -1,6 +1,7 @@
 #ifndef FP_MATH_H
 #define FP_MATH_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #define FP_SHIFT 6
@@ -104,6 +105,18 @@ static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
 }
 
 static inline fp6_pro_t abs_pro(fp6_pro_t v) { return (v < 0) ? -v : v; }
+
+static inline Vector3 vec3_add(Vector3 a, Vector3 b) {
+    return (Vector3){.x = a.x + b.x, .y = a.y + b.y, .z = a.z + b.z};
+}
+
+static inline Vector3 vec3_subtract(Vector3 a, Vector3 b) {
+    return (Vector3){.x = a.x - b.x, .y = a.y - b.y, .z = a.z - b.z};
+}
+
+static inline bool vec3_is_zero(Vector3 vec) {
+    return (vec.x == 0 && vec.y == 0 && vec.z == 0);
+}
 
 void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos);
 

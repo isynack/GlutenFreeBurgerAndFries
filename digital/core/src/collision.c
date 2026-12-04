@@ -2,6 +2,7 @@
 
 #include "collision.h"
 #include "fp_math.h"
+#include <stddef.h>
 
 // Closest 2D point on segment AB to point P (all coordinates in fp6_t)
 static Vector2 closest_point_seg_2d(Vector2 a, Vector2 b, Vector2 p) {
@@ -262,11 +263,31 @@ bool collision_point_in_collider(const Collider *col, Vector3 pos, Vector3 pt) {
     }
 }
 
-bool collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
-                     Vector3 pos_b) {
+ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
+                            Vector3 pos_b) {
+    ContactInfo res = (ContactInfo){.hit = false,
+                                    .delta = (Vector3){.x = 0, .y = 0, .z = 0},
+                                    .unknown_delta = false};
+
+    // check with closest point
     Vector3 pA = collision_closest_point(a, pos_a, pos_b);
     Vector3 pB = collision_closest_point(b, pos_b, pA);
     pA = collision_closest_point(a, pos_a, pB);
 
-    return collision_point_in_collider(b, pos_b, pA);
+    if (collision_point_in_collider(b, pos_b, pA)) {
+        return res;
+    }
+    res.hit = true;
+
+    // HAHAHAHA! IF ORIGINS ARENT INSIDE SOLID (SHOULDNT UNLESS FAST MOVING
+    // OBJECTS) THEN I CAN USE THEM TO GET DELTA  :))))
+    Vector3 skin_a = collision_closest_point(a, pos_a, pos_b);
+    Vector3 skin_b = collision_closest_point(b, pos_b, pos_a);
+
+    res.delta = vec3_subtract(skin_b, skin_a);
+
+    if (vec3_is_zero(res.delta)) {
+        res.unknown_delta = true;
+    }
+    return res;
 }

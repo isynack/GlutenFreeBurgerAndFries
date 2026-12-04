@@ -35,8 +35,9 @@ typedef struct {
 
 typedef struct {
     bool hit;
-    Vector3 normal; // Push-out direction for A
-    Vector3 delta;  // Exact translation vector to separate A from B
+    bool unknown_delta; // IF for whatever reason the origins pass through the
+                        // volume before the tick applies
+    Vector3 delta;      // Exact translation vector to separate A from B
 } ContactInfo;
 
 // Closest point on (or inside) collider at `pos` to world-space point `pt`
@@ -47,7 +48,7 @@ Vector3 collision_closest_point(const Collider *col, Vector3 pos, Vector3 pt);
 bool collision_point_in_collider(const Collider *col, Vector3 pos, Vector3 pt);
 
 // True if two convex colliders overlap
-bool collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
-                     Vector3 pos_b);
+ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
+                            Vector3 pos_b);
 
 #endif // COLLISION_H

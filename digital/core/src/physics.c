@@ -76,7 +76,7 @@ ObjectSpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
 }
 
 PhysicsObject *physics_get_player_by_ref_mut(PlayerRef ref) {
-    if (!object_ref_is_valid(ref)) {
+    if (!player_ref_is_valid(ref)) {
         return NULL; // Invalid index
     }
     if (player_generations[ref.index] != ref.generation ||
@@ -87,7 +87,7 @@ PhysicsObject *physics_get_player_by_ref_mut(PlayerRef ref) {
 }
 
 uint8_t *physics_get_num_player_hits_mut(PlayerRef ref) {
-    if (!object_ref_is_valid(ref)) {
+    if (!player_ref_is_valid(ref)) {
         return 0; // Invalid index
     }
     if (player_generations[ref.index] != ref.generation ||
@@ -98,7 +98,7 @@ uint8_t *physics_get_num_player_hits_mut(PlayerRef ref) {
 }
 
 ObjectRef *physics_get_player_hits_mut(PlayerRef ref, uint8_t *out_count) {
-    if (!object_ref_is_valid(ref)) {
+    if (!player_ref_is_valid(ref)) {
         if (out_count != NULL) {
             *out_count = 0;
         }
@@ -288,11 +288,6 @@ static void follow_parent(RigidBody *child, const RigidBody *parent) {
     Vector2 offset = {child->parented.local_offset.x,
                       child->parented.local_offset.y};
     Vector2 rotated = fp6_rotate_vector_2d(offset, parent->theta);
-
-    // child->position.x = (fp6_t)(parent->position.x + rotated.x);
-    // child->position.y = (fp6_t)(parent->position.y + rotated.y);
-    // child->position.z =
-    //     (fp6_t)(parent->position.z + child->parented.local_offset.z);
 
     Vector3 new_offset = {
         .x = rotated.x, .y = rotated.y, .z = child->parented.local_offset.x};

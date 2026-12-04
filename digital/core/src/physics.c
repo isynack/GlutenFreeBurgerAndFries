@@ -227,7 +227,7 @@ const PhysicsObject *physics_get_player_by_ref(PlayerRef player) {
     return physics_get_player_by_ref_mut(player);
 }
 
-const PhysicsObject *physics_get_object(uint8_t index) {
+const PhysicsObject *physics_get_object_by_idx(uint8_t index) {
     if (index >= MAX_OBJECTS) {
         return NULL; // Invalid index
     }
@@ -246,6 +246,10 @@ const PhysicsObject *physics_get_object_by_ref(ObjectRef ref) {
         return NULL; // Handle is stale; object already despawned
     }
     return &world.objects[ref.index];
+}
+
+ObjectRef physics_get_object_ref(uint8_t index) {
+    return (ObjectRef){.index = index, .generation = object_generations[index]};
 }
 
 int16_t physics_get_scroll_speed(void) { return world.speed; }
@@ -415,6 +419,7 @@ void tick_physics_check_collisions(void) {
         if (!object_collides(&player->object.state)) {
             continue;
         }
+        uint8_t hit_idx = 0;
         // Check collisions between player and objects
         for (uint8_t i_o = 0; i_o < MAX_OBJECTS; i_o++) {
             PhysicsObject *obj = &world.objects[i_o];
@@ -423,6 +428,8 @@ void tick_physics_check_collisions(void) {
             }
 
             if (collide_objects(player, obj, true)) {
+                player_hits[i_p][hit_idx] = physics_get_object_ref(i_o);
+                num_player_hits[i_p] += 1;
             }
         }
     }
@@ -436,4 +443,5 @@ void tick_physics(void) {
     // update other objects' positions based on their velocities and speed
     // check collisions between player and objects
     // register hazard hits
+    tick_physics_check_collisions();
 }

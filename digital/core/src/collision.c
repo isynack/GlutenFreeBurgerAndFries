@@ -274,7 +274,7 @@ ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
     Vector3 pB = collision_closest_point(b, pos_b, pA);
     pA = collision_closest_point(a, pos_a, pB);
 
-    if (collision_point_in_collider(b, pos_b, pA)) {
+    if (!collision_point_in_collider(b, pos_b, pA)) {
         return res;
     }
     res.hit = true;

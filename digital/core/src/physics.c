@@ -16,7 +16,7 @@ static uint8_t player_generations[MAX_PLAYERS];
 static ObjectRef player_hits[MAX_PLAYERS][MAX_OBJECTS];
 static uint8_t num_player_hits[MAX_PLAYERS];
 
-SpawnError physics_init(void) {
+void physics_init(void) {
 
     for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
         world.players[i].object.state = INACTIVE;
@@ -30,7 +30,7 @@ SpawnError physics_init(void) {
 
     world.speed = 0;
 
-    return SPAWN_OK;
+    return;
 }
 
 PlayerSpawnResult physics_spawn_player(const PhysicsObject *player) {

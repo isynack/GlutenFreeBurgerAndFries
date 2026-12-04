@@ -94,7 +94,7 @@ typedef enum {
 } SpawnError;
 
 // Initialize the physics world and player object
-SpawnError physics_init(void);
+void physics_init(void);
 
 // Advance the physics simulation by one tick
 void tick_physics(void);

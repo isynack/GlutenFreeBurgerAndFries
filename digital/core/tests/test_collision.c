@@ -169,34 +169,42 @@ static void test_pairwise_collisions(void) {
     // Box corner is at (10, 10, 0). Sphere at (14, 14, 0) has dist sqrt(32)
     // ~= 5.65 < 6 -> HIT
     assert(collision_check(&sphere, (Vector3){PX_TO_FP(14), PX_TO_FP(14), 0},
-                           &box, (Vector3){0, 0, 0}));
+                           &box, (Vector3){0, 0, 0})
+               .hit);
     // Sphere at (15, 15, 0) has dist sqrt(50) ~= 7.07 > 6 -> MISS
     assert(!collision_check(&sphere, (Vector3){PX_TO_FP(15), PX_TO_FP(15), 0},
-                            &box, (Vector3){0, 0, 0}));
+                            &box, (Vector3){0, 0, 0})
+                .hit);
 
     // 2. Sphere vs Diamond (grazing slanted face)
     // Diamond edge midpoint is (5, 5, 0). Sphere at (9, 9, 0) is dist sqrt(32)
     // ~= 5.65 < 6 -> HIT
     assert(collision_check(&sphere, (Vector3){PX_TO_FP(9), PX_TO_FP(9), 0},
-                           &diamond, (Vector3){0, 0, 0}));
+                           &diamond, (Vector3){0, 0, 0})
+               .hit);
     // Sphere at (10, 10, 0) is dist sqrt(50) ~= 7.07 > 6 -> MISS
     assert(!collision_check(&sphere, (Vector3){PX_TO_FP(10), PX_TO_FP(10), 0},
-                            &diamond, (Vector3){0, 0, 0}));
+                            &diamond, (Vector3){0, 0, 0})
+                .hit);
 
     // 3. Sphere rolling on Ramp slope
     // At z = 0, ramp surface is y = 0. Sphere with r = 6 at y = -5 overlaps by
     // 1 px -> HIT
     assert(collision_check(&sphere, (Vector3){0, PX_TO_FP(-5), 0}, &ramp,
-                           (Vector3){0, 0, 0}));
+                           (Vector3){0, 0, 0})
+               .hit);
     // Sphere at y = -7 is 1 px above the slope -> MISS
     assert(!collision_check(&sphere, (Vector3){0, PX_TO_FP(-7), 0}, &ramp,
-                            (Vector3){0, 0, 0}));
+                            (Vector3){0, 0, 0})
+                .hit);
 
     // 4. Box vs Box (offset diagonal overlap)
     assert(collision_check(&box, (Vector3){0, 0, 0}, &box,
-                           (Vector3){PX_TO_FP(18), PX_TO_FP(15), 0}));
+                           (Vector3){PX_TO_FP(18), PX_TO_FP(15), 0})
+               .hit);
     assert(!collision_check(&box, (Vector3){0, 0, 0}, &box,
-                            (Vector3){PX_TO_FP(21), 0, 0}));
+                            (Vector3){PX_TO_FP(21), 0, 0})
+                .hit);
 }
 
 // I DID NOT WRITE THIS TESTER BECAUSE I DID NOT WANT TO DO ANY MORE FUCKING

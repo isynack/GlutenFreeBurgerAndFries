@@ -68,11 +68,6 @@ static inline fp6_pro_t fp6_dist_sq_2d(fp6_t x1, fp6_t y1, fp6_t x2, fp6_t y2) {
     return fp6_dist_sq_2d_delta(dx, dy);
 }
 
-// Just in case again cause why not
-static inline fp6_pro_t fp6_dist_sq_2d_vec(Vector2 a, Vector2 b) {
-    return fp6_dist_sq_2d(a.x, a.y, b.x, b.y);
-}
-
 static inline fp6_t fp6_angle_wrap(fp6_t theta) {
     fp6_t wrapped = theta % FP_DEG_360;
     if (wrapped < 0) {
@@ -119,8 +114,46 @@ static inline Vector3 vec3_abs(Vector3 vec) {
         .x = fp6_abs(vec.x), .y = fp6_abs(vec.y), .z = fp6_abs(vec.z)};
 }
 
+static inline fp6_pro_t vec3_dist_sq(Vector3 delta) {
+    fp6_pro_t dx = (fp6_pro_t)delta.x;
+    fp6_pro_t dy = (fp6_pro_t)delta.y;
+    fp6_pro_t dz = (fp6_pro_t)delta.z;
+    return dx * dx + dy * dy + dz * dz;
+}
+
+// static inline fp6_pro_t vec3_dist_sq(Vector3 from, Vector3 to) {
+//     Vector3 delta = vec3_subtract(to, from);
+//     return vec3_dist_sq_delta(delta);
+// }
+
 static inline bool vec3_is_zero(Vector3 vec) {
     return (vec.x == 0 && vec.y == 0 && vec.z == 0);
+}
+
+static inline Vector2 vec2_add(Vector2 a, Vector2 b) {
+    return (Vector2){.x = a.x + b.x, .y = a.y + b.y};
+}
+
+static inline Vector2 vec2_subtract(Vector2 a, Vector2 b) {
+    return (Vector2){.x = a.x - b.x, .y = a.y - b.y};
+}
+
+static inline Vector2 vec2_abs(Vector2 vec) {
+    return (Vector2){.x = fp6_abs(vec.x), .y = fp6_abs(vec.y)};
+}
+
+static inline bool vec2_is_zero(Vector2 vec) {
+    return (vec.x == 0 && vec.y == 0);
+}
+
+static inline fp6_pro_t vec2_dot(Vector2 a, Vector2 b) {
+    return (fp6_pro_t)a.x * b.x + (fp6_pro_t)a.y * b.y;
+}
+
+static inline fp6_pro_t vec2_dist_sq(Vector2 delta) {
+    fp6_pro_t dx = (fp6_pro_t)delta.x;
+    fp6_pro_t dy = (fp6_pro_t)delta.y;
+    return dx * dx + dy * dy;
 }
 
 void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos);

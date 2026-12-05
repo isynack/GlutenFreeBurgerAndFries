@@ -6,16 +6,14 @@
 
 // Closest 2D point on segment AB to point P (all coordinates in fp6_t)
 static Vector2 closest_point_seg_2d(Vector2 a, Vector2 b, Vector2 p) {
-    fp6_pro_t ab_x = (fp6_pro_t)b.x - a.x;
-    fp6_pro_t ab_y = (fp6_pro_t)b.y - a.y;
-    fp6_pro_t len_sq = ab_x * ab_x + ab_y * ab_y;
+    Vector2 ab = vec2_subtract(b, a);
+    fp6_pro_t len_sq = vec2_dist_sq(ab);
     if (len_sq == 0) {
         return a;
     }
 
-    fp6_pro_t ap_x = (fp6_pro_t)p.x - a.x;
-    fp6_pro_t ap_y = (fp6_pro_t)p.y - a.y;
-    fp6_pro_t dot = ap_x * ab_x + ap_y * ab_y;
+    Vector2 ap = vec2_subtract(p, a);
+    fp6_pro_t dot = vec2_dot(ap, ab);
 
     if (dot <= 0) {
         return a;
@@ -25,8 +23,8 @@ static Vector2 closest_point_seg_2d(Vector2 a, Vector2 b, Vector2 p) {
     }
 
     Vector2 out;
-    out.x = (fp6_t)(a.x + (dot * ab_x) / len_sq);
-    out.y = (fp6_t)(a.y + (dot * ab_y) / len_sq);
+    out.x = (fp6_t)(a.x + (dot * ab.x) / len_sq);
+    out.y = (fp6_t)(a.y + (dot * ab.y) / len_sq);
     return out;
 }
 
@@ -35,12 +33,8 @@ static Vector2 closest_point_seg_2d(Vector2 a, Vector2 b, Vector2 p) {
 static bool point_in_sphere(Vector3 sphere_center, fp6_t radius,
                             Vector3 point) {
     // Calculate the squared distance between the point and the sphere center
-    // need to promote to pro to avoid overflow when squaring
-    fp6_pro_t dx = (fp6_pro_t)point.x - (fp6_pro_t)sphere_center.x;
-    fp6_pro_t dy = (fp6_pro_t)point.y - (fp6_pro_t)sphere_center.y;
-    fp6_pro_t dz = (fp6_pro_t)point.z - (fp6_pro_t)sphere_center.z;
-
-    fp6_pro_t dist_sq = dx * dx + dy * dy + dz * dz;
+    Vector3 delta = vec3_subtract(point, sphere_center);
+    fp6_pro_t dist_sq = vec3_dist_sq(delta);
     fp6_pro_t radius_sq = (fp6_pro_t)radius * radius;
 
     // Check if the squared distance is less than or equal to the squared radius
@@ -49,10 +43,8 @@ static bool point_in_sphere(Vector3 sphere_center, fp6_t radius,
 
 static Vector3 closest_point_on_sphere(Vector3 sphere_center, fp6_t radius,
                                        Vector3 point) {
-    fp6_pro_t dx = (fp6_pro_t)point.x - sphere_center.x;
-    fp6_pro_t dy = (fp6_pro_t)point.y - sphere_center.y;
-    fp6_pro_t dz = (fp6_pro_t)point.z - sphere_center.z;
-    fp6_pro_t dist_sq = dx * dx + dy * dy + dz * dz;
+    Vector3 delta = vec3_subtract(point, sphere_center);
+    fp6_pro_t dist_sq = vec3_dist_sq(delta);
     fp6_pro_t r = radius;
 
     if (dist_sq <= r * r || dist_sq == 0) {
@@ -61,9 +53,9 @@ static Vector3 closest_point_on_sphere(Vector3 sphere_center, fp6_t radius,
 
     fp6_t dist = fp6_sqrt_pro(dist_sq);
     Vector3 out;
-    out.x = (fp6_t)(sphere_center.x + (dx * r) / dist);
-    out.y = (fp6_t)(sphere_center.y + (dy * r) / dist);
-    out.z = (fp6_t)(sphere_center.z + (dz * r) / dist);
+    out.x = (fp6_t)(sphere_center.x + (delta.x * r) / dist);
+    out.y = (fp6_t)(sphere_center.y + (delta.y * r) / dist);
+    out.z = (fp6_t)(sphere_center.z + (delta.z * r) / dist);
     return out;
 }
 

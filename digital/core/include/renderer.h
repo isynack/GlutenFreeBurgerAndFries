@@ -858,6 +858,35 @@ static inline void S3L_rotate2DPoint(S3L_Unit *x, S3L_Unit *y, S3L_Unit angle);
 
 #define S3L_ICOSPHERE_TRIANGLE_COUNT 20
 
+#define ICOSPHERE_NORM_A 269 /* round(512 / sqrt(1 + phi^2))       */
+#define ICOSPHERE_NORM_B 436 /* round(512 * phi / sqrt(1 + phi^2)) */
+
+#define ICOSPHERE_NORMALS\
+  /*  0 top-left,     xy-plane */\
+  -ICOSPHERE_NORM_A,  ICOSPHERE_NORM_B,  0,\
+  /*  1 top-right,    xy-plane */\
+   ICOSPHERE_NORM_A,  ICOSPHERE_NORM_B,  0,\
+  /*  2 bottom-left,  xy-plane */\
+  -ICOSPHERE_NORM_A, -ICOSPHERE_NORM_B,  0,\
+  /*  3 bottom-right, xy-plane */\
+   ICOSPHERE_NORM_A, -ICOSPHERE_NORM_B,  0,\
+  /*  4 bottom-back,  yz-plane */\
+   0, -ICOSPHERE_NORM_A,  ICOSPHERE_NORM_B,\
+  /*  5 top-back,     yz-plane */\
+   0,  ICOSPHERE_NORM_A,  ICOSPHERE_NORM_B,\
+  /*  6 bottom-front, yz-plane */\
+   0, -ICOSPHERE_NORM_A, -ICOSPHERE_NORM_B,\
+  /*  7 top-front,    yz-plane */\
+   0,  ICOSPHERE_NORM_A, -ICOSPHERE_NORM_B,\
+  /*  8 front-right,  xz-plane */\
+   ICOSPHERE_NORM_B,  0, -ICOSPHERE_NORM_A,\
+  /*  9 back-right,   xz-plane */\
+   ICOSPHERE_NORM_B,  0,  ICOSPHERE_NORM_A,\
+  /* 10 front-left,   xz-plane */\
+  -ICOSPHERE_NORM_B,  0, -ICOSPHERE_NORM_A,\
+  /* 11 back-left,    xz-plane */\
+  -ICOSPHERE_NORM_B,  0,  ICOSPHERE_NORM_A
+
 //=============================================================================
 // privates
 

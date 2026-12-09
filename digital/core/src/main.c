@@ -12,14 +12,17 @@
 #define S3L_RESOLUTION_X SCREEN_WIDTH
 #define S3L_RESOLUTION_Y SCREEN_HEIGHT
 
-#define S3L_NEAR_CROSS_STRATEGY 3
-
 #define S3L_NEAR (S3L_F / 5)
 
 #define S3L_USE_WIDER_TYPES 0
+
 #define S3L_FLAT 0
+#define S3L_NEAR_CROSS_STRATEGY 0
+#define S3L_PERSPECTIVE_CORRECTION 2
 #define S3L_SORT 0
+#define S3L_STENCIL_BUFFER 0
 #define S3L_Z_BUFFER 1
+
 #define S3L_MAX_TRIANGES_DRAWN 512
 
 #define S3L_PIXEL_FUNCTION draw_pixel
@@ -53,8 +56,13 @@ uint32_t previousTriangle = 1000;
 
 S3L_Unit sphere_vertices[] = {ICOSPHERE_VERTICES(S3L_F)};
 S3L_Index sphere_triangles[] = {ICOSPHERE_TRIANGLES};
+S3L_Unit sphere_normals[] = {ICOSPHERE_NORMALS};
 
-S3L_Model3D sphere_model; // 3D model, has a geometry, position, rotation etc.
+S3L_Model3D model; // 3D model, has a geometry, position, rotation etc.
+
+S3L_Vec4 toLight;
+uint16_t l0, l1, l2;
+S3L_Vec4 n0, n1, n2, nt;
 
 void core_init(void) {
     s_last_ms = platform_get_ticks();
@@ -70,10 +78,15 @@ void core_init(void) {
     //                 S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
 
     S3L_model3DInit(sphere_vertices, S3L_ICOSPHERE_VERTEX_COUNT,
-                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT,
-                    &sphere_model);
+                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT, &model);
 
-    S3L_sceneInit(&sphere_model, 1, &scene);
+    toLight.x = 1;
+    toLight.y = 1;
+    toLight.z = 1;
+
+    S3L_vec3Normalize(&toLight);
+
+    S3L_sceneInit(&model, 1, &scene);
 
     // shift the camera a little bit backwards so that it's not inside the cube:
     scene.camera.transform.translation.z = -2 * S3L_F;
@@ -93,29 +106,32 @@ static void game_tic(const PlatformInput *in) {
 static void draw_pixel(S3L_PixelInfo *p) {
     uint8_t r, g, b;
 
-    switch (p->modelIndex) {
-    case 0:
-        r = 190;
-        g = 81;
-        b = 195;
-        break;
-    case 1:
-        r = 0;
-        g = 255;
-        b = 0;
-        break;
-    case 2:
-    default:
-        r = 0;
-        g = 0;
-        b = 255;
-        break;
-    }
+    r = 190;
+    g = 81;
+    b = 195;
 
-    S3L_Unit fog = 0;
-    r = S3L_clamp(((S3L_Unit)r) - fog, 0, 255);
-    g = S3L_clamp(((S3L_Unit)g) - fog, 0, 255);
-    b = S3L_clamp(((S3L_Unit)b) - fog, 0, 255);
+    // r = S3L_min(p->triangleIndex, 255);
+    // g = r;
+    // b = r;
+
+    S3L_getIndexedTriangleValues(p->triangleIndex, model.triangles,
+                                 sphere_normals, 3, &n0, &n1, &n2);
+
+    l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) / 2;
+    l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511) / 2;
+    l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511, 511) / 2;
+
+    int16_t l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
+    // int16_t l = S3L_interpolateBarycentric(48, 40, 102, p->barycentric);
+
+    // S3L_Unit fog = 0;
+    // r = S3L_clamp(((S3L_Unit)r * l) - fog, 0, 255);
+    // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
+    // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
+
+    r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
+    g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
+    b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
 
     platform_set_pixel(p->x, p->y, r, g, b);
 }

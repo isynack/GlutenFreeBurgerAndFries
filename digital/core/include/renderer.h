@@ -800,6 +800,64 @@ static inline void S3L_rotate2DPoint(S3L_Unit *x, S3L_Unit *y, S3L_Unit angle);
   m,0,  0,m,  m,m,\
   0,0,  0,m,  m,0
 
+/** Predefined verticies of a 0 subdiv icosphere */
+#define ICOSPHERE_A 135 /* round(512 / (2 * sqrt(1 + phi^2)))   */
+#define ICOSPHERE_B 218 /* round(512 * phi / (2 * sqrt(1 + phi^2))) */
+
+#define ICOSPHERE_VERTICES(d)\
+  /*  0 top-left,     xy-plane */\
+  -(((d) * ICOSPHERE_A) >> 9),  (((d) * ICOSPHERE_B) >> 9),  0,\
+  /*  1 top-right,    xy-plane */\
+   (((d) * ICOSPHERE_A) >> 9),  (((d) * ICOSPHERE_B) >> 9),  0,\
+  /*  2 bottom-left,  xy-plane */\
+  -(((d) * ICOSPHERE_A) >> 9), -(((d) * ICOSPHERE_B) >> 9),  0,\
+  /*  3 bottom-right, xy-plane */\
+   (((d) * ICOSPHERE_A) >> 9), -(((d) * ICOSPHERE_B) >> 9),  0,\
+  /*  4 bottom-back,  yz-plane */\
+   0, -(((d) * ICOSPHERE_A) >> 9),  (((d) * ICOSPHERE_B) >> 9),\
+  /*  5 top-back,     yz-plane */\
+   0,  (((d) * ICOSPHERE_A) >> 9),  (((d) * ICOSPHERE_B) >> 9),\
+  /*  6 bottom-front, yz-plane */\
+   0, -(((d) * ICOSPHERE_A) >> 9), -(((d) * ICOSPHERE_B) >> 9),\
+  /*  7 top-front,    yz-plane */\
+   0,  (((d) * ICOSPHERE_A) >> 9), -(((d) * ICOSPHERE_B) >> 9),\
+  /*  8 front-right,  xz-plane */\
+   (((d) * ICOSPHERE_B) >> 9),  0, -(((d) * ICOSPHERE_A) >> 9),\
+  /*  9 back-right,   xz-plane */\
+   (((d) * ICOSPHERE_B) >> 9),  0,  (((d) * ICOSPHERE_A) >> 9),\
+  /* 10 front-left,   xz-plane */\
+  -(((d) * ICOSPHERE_B) >> 9),  0, -(((d) * ICOSPHERE_A) >> 9),\
+  /* 11 back-left,    xz-plane */\
+  -(((d) * ICOSPHERE_B) >> 9),  0,  (((d) * ICOSPHERE_A) >> 9)
+
+#define S3L_ICOSPHERE_VERTEX_COUNT   12
+// #define ICOSPHERE_INDEX_COUNT 60 /* 20 triangles * 3 indices */
+
+/** Predefined triangles of a sphere */
+  #define ICOSPHERE_TRIANGLES\
+    0, 11, 5, /* cap 0    */\
+    0,  5, 1,\
+    0,  1, 7,\
+    0,  7, 10,\
+    0, 10, 11,\
+    1,  5, 9, /* adjacent */\
+    5, 11, 4,\
+    11, 10, 2,\
+    10, 7, 6,\
+    7,  1, 8,\
+    3,  9, 4, /* cap 3    */\
+    3,  4, 2,\
+    3,  2, 6,\
+    3,  6, 8,\
+    3,  8, 9,\
+    4,  9, 5, /* adjacent */\
+    2,  4, 11,\
+    6,  2, 10,\
+    8,  6, 7,\
+    9,  8, 1
+
+#define S3L_ICOSPHERE_TRIANGLE_COUNT 20
+
 //=============================================================================
 // privates
 

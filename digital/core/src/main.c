@@ -46,10 +46,15 @@ uint32_t previousTriangle = 1000;
 
 // we'll use a predefined geometry of a cube from the library:
 
-S3L_Unit cubeVertices[] = {S3L_CUBE_VERTICES(S3L_F)};
-S3L_Index cubeTriangles[] = {S3L_CUBE_TRIANGLES};
+// S3L_Unit cubeVertices[] = {S3L_CUBE_VERTICES(S3L_F)};
+// S3L_Index cubeTriangles[] = {S3L_CUBE_TRIANGLES};
+//
+// S3L_Model3D cubeModel; // 3D model, has a geometry, position, rotation etc.
 
-S3L_Model3D cubeModel; // 3D model, has a geometry, position, rotation etc.
+S3L_Unit sphere_vertices[] = {ICOSPHERE_VERTICES(S3L_F)};
+S3L_Index sphere_triangles[] = {ICOSPHERE_TRIANGLES};
+
+S3L_Model3D sphere_model; // 3D model, has a geometry, position, rotation etc.
 
 void core_init(void) {
     s_last_ms = platform_get_ticks();
@@ -61,10 +66,14 @@ void core_init(void) {
 
     // TODO: Setup timing
 
-    S3L_model3DInit(cubeVertices, S3L_CUBE_VERTEX_COUNT, cubeTriangles,
-                    S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
+    // S3L_model3DInit(cubeVertices, S3L_CUBE_VERTEX_COUNT, cubeTriangles,
+    //                 S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
 
-    S3L_sceneInit(&cubeModel, 1, &scene);
+    S3L_model3DInit(sphere_vertices, S3L_ICOSPHERE_VERTEX_COUNT,
+                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT,
+                    &sphere_model);
+
+    S3L_sceneInit(&sphere_model, 1, &scene);
 
     // shift the camera a little bit backwards so that it's not inside the cube:
     scene.camera.transform.translation.z = -2 * S3L_F;
@@ -86,9 +95,9 @@ static void draw_pixel(S3L_PixelInfo *p) {
 
     switch (p->modelIndex) {
     case 0:
-        r = 255;
-        g = 0;
-        b = 0;
+        r = 190;
+        g = 81;
+        b = 195;
         break;
     case 1:
         r = 0;

@@ -18,7 +18,7 @@
 
 #define STICK_MAX 1023u
 
-// Button bits; platform does debouncing
+// Platform is responsible for debouncing
 #define BTN_FIRE (1u << 0)
 #define BTN_USE (1u << 1)
 #define BTN_STRAFE (1u << 2)
@@ -37,6 +37,10 @@ void platform_init(void);
 // PIC: Wait for the previous frame to complete.
 // SDL: Potentially implement slow-mode timing.
 void platform_frame_begin(void);
+
+void platform_set_pixel(uint8_t x, uint8_t y, uint8_t r, uint8_t g, uint8_t b);
+
+void platform_clear_screen();
 
 // Draw one virtical strip of pixels at screen column x, rows y..y+height-1.
 // The 3D view uses y = 0, height = VIEW_HEIGHT while the status bar redraws for y >= VIEW_HEIGHT.

@@ -1,63 +1,169 @@
-#include "platform.h"
 #include "audio.h"
+#include "physics.h"
+#include "platform.h"
 #include <stdint.h>
 #include <sys/types.h>
 
-#define TICRATE  35u  /* Game tick rate (Hz) */
-#define STALLOUT 200u /* Skip time after stallout */
+/* setup the renderer */
+
+#define TEXTURES 1 // whether to use textures for the level
+#define FOG 1
+
+#define S3L_RESOLUTION_X SCREEN_WIDTH
+#define S3L_RESOLUTION_Y SCREEN_HEIGHT
+
+#define S3L_NEAR_CROSS_STRATEGY 3
+
+#define S3L_NEAR (S3L_F / 5)
+
+#define S3L_USE_WIDER_TYPES 0
+#define S3L_FLAT 0
+#define S3L_SORT 0
+#define S3L_Z_BUFFER 1
+#define S3L_MAX_TRIANGES_DRAWN 512
+
+#define S3L_PIXEL_FUNCTION draw_pixel
+
+#include "renderer.h"
+
+/* Timing */
+
+#define TICRATE 35u   // game tick rate
+#define STALLOUT 200u // skip time after stallout
 
 static uint16_t s_last_ms;
-static uint32_t s_tic_acc; /* Elapsed MS * tick rate */
+static uint32_t s_tic_acc;
 static uint16_t s_prev_buttons;
+
+/* 3D scene */
+
+S3L_Scene scene;
+
+S3L_Vec4 teleportPoint;
+
+uint32_t frame = 0;
+uint32_t previousTriangle = 1000;
+
+// we'll use a predefined geometry of a cube from the library:
+
+S3L_Unit cubeVertices[] = {S3L_CUBE_VERTICES(S3L_F)};
+S3L_Index cubeTriangles[] = {S3L_CUBE_TRIANGLES};
+
+S3L_Model3D cubeModel; // 3D model, has a geometry, position, rotation etc.
 
 void core_init(void) {
     s_last_ms = platform_get_ticks();
+
+    teleportPoint.x = 6 * S3L_F;
+    teleportPoint.y = -3 * S3L_F;
+    teleportPoint.z = 3 * S3L_F / 2;
+    teleportPoint.w = S3L_F;
+
+    // TODO: Setup timing
+
+    S3L_model3DInit(cubeVertices, S3L_CUBE_VERTEX_COUNT, cubeTriangles,
+                    S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
+
+    S3L_sceneInit(&cubeModel, 1, &scene);
+
+    // shift the camera a little bit backwards so that it's not inside the cube:
+    scene.camera.transform.translation.z = -2 * S3L_F;
 }
 
 static void game_tic(const PlatformInput *in) {
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
 
     if (pressed & BTN_FIRE)
-        sound_play(SFX_PISTOL);
+        sound_play(SFX_GROUND);
     if (pressed & BTN_USE)
-        sound_play(SFX_PICKUP);
+        sound_play(SFX_LOSE);
 
     s_prev_buttons = in->buttons;
 }
 
-static void render_frame(void) {
-    static uint16_t column[SCREEN_HEIGHT];
-    uint8_t x, y;
+static void draw_pixel(S3L_PixelInfo *p) {
+    uint8_t r, g, b;
 
-    platform_frame_begin();
-    for (x = 0; x < SCREEN_WIDTH; x++) {
-        // uint8_t shade = (uint8_t)(x & 0x1Fu); /* 5-bit red */
-        for (y = 0; y < SCREEN_HEIGHT; y++) {
-            column[y] = (uint16_t)(0xFF);
-        }
-        platform_draw_column(x, 0, SCREEN_HEIGHT, column);
+    switch (p->modelIndex) {
+    case 0:
+        r = 255;
+        g = 0;
+        b = 0;
+        break;
+    case 1:
+        r = 0;
+        g = 255;
+        b = 0;
+        break;
+    case 2:
+    default:
+        r = 0;
+        g = 0;
+        b = 255;
+        break;
     }
+
+    S3L_Unit fog = 0;
+    r = S3L_clamp(((S3L_Unit)r) - fog, 0, 255);
+    g = S3L_clamp(((S3L_Unit)g) - fog, 0, 255);
+    b = S3L_clamp(((S3L_Unit)b) - fog, 0, 255);
+
+    platform_set_pixel(p->x, p->y, r, g, b);
+}
+
+static void render_frame(void) {
+    S3L_newFrame();
+
+    platform_clear_screen();
+
+    S3L_drawScene(scene);
+
+    //     static uint16_t column[SCREEN_HEIGHT];
+    //     uint8_t x, y;
+    //
+    //     platform_frame_begin();
+    //     for (x = 0; x < SCREEN_WIDTH; x++) {
+    //         // uint8_t shade = (uint8_t)(x & 0x1Fu); /* 5-bit red */
+    //         for (y = 0; y < SCREEN_HEIGHT; y++) {
+    //             column[y] = (uint16_t)(0xFF);
+    //         }
+    //         platform_draw_column(x, 0, SCREEN_HEIGHT, column);
+    //     }
     platform_frame_end();
 }
 
 uint8_t core_frame(void) {
+    /* Setup */
     PlatformInput in;
     uint16_t now = platform_get_ticks();
     uint16_t elapsed = (uint16_t)(now - s_last_ms);
 
+    /* Timing */
     s_last_ms = now;
     if (elapsed > STALLOUT)
         elapsed = STALLOUT;
 
     s_tic_acc += (uint32_t)elapsed * TICRATE;
 
+    /* Input */
     platform_get_input(&in);
-    if (in.buttons & BTN_QUIT) return 0;
+    if (in.buttons & BTN_QUIT)
+        return 0;
 
     while (s_tic_acc >= 100u) {
         s_tic_acc -= 1000u;
         game_tic(&in);
     }
+
+    /* Rendering */
     render_frame();
+
+    // now move and rotate the cube a little to see some movement:
+    scene.models[0].transform.rotation.y += 10;
+    scene.models[0].transform.rotation.x += 4;
+    // scene.models[0].transform.translation.x = S3L_sin((elapsed % 200) * 4);
+    // scene.models[0].transform.translation.y = S3L_sin((elapsed % 200) * 2) /
+    // 2;
+
     return 1; /* continue */
 }

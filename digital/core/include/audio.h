@@ -5,8 +5,8 @@
 
 enum {
     SOUND_NONE,
-    SFX_PISTOL,
-    SFX_PICKUP
+    SFX_GROUND,
+    SFX_LOSE
 };
 
 void sound_play(uint8_t sound_id);

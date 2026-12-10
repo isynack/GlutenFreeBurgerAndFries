@@ -78,7 +78,7 @@ typedef struct {
                   //  looping setup to promote speed, can change if necessary)
     Vector3 position;     // World position of the object
     Vector3 velocity;     // World velocity of the object
-    fp6_t theta;          // roll angle in Q10.6 format (0-360 degrees)
+    fp6_t roll;           // angle in Q10.6 format (0-360 degrees)
     fp6_t omega;          // angular velocity of roll
     bool gravity_enabled; // If true, object is affected by gravity
     bool drag_enabled;    // If true, object is affected by drag

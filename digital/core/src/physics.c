@@ -277,9 +277,9 @@ static void integrate_velocities(RigidBody *body) {
     body->position = vec3_add(body->position, body->velocity);
 
     // Integrate roll angle and wrap within [0, 360) in Q10.6
-    body->theta = (int16_t)((body->theta + body->omega) % DEG_TO_FP(360));
-    if (body->theta < 0) {
-        body->theta = (int16_t)(body->theta + DEG_TO_FP(360));
+    body->roll = (int16_t)((body->roll + body->omega) % DEG_TO_FP(360));
+    if (body->roll < 0) {
+        body->roll = (int16_t)(body->roll + DEG_TO_FP(360));
     }
 }
 
@@ -287,15 +287,15 @@ static void integrate_velocities(RigidBody *body) {
 static void follow_parent(RigidBody *child, const RigidBody *parent) {
     Vector2 offset = {child->parented.local_offset.x,
                       child->parented.local_offset.y};
-    Vector2 rotated = fp6_rotate_vector_2d(offset, parent->theta);
+    Vector2 rotated = fp6_rotate_vector_2d(offset, parent->roll);
 
     Vector3 new_offset = {
         .x = rotated.x, .y = rotated.y, .z = child->parented.local_offset.x};
 
     child->position = vec3_add(parent->position, new_offset);
 
-    child->theta =
-        fp6_angle_wrap((fp6_t)(parent->theta + child->theta + child->omega));
+    child->roll =
+        fp6_angle_wrap((fp6_t)(parent->roll + child->roll + child->omega));
 }
 
 static bool object_moves(const ObjectState *state) {
@@ -377,8 +377,9 @@ void tick_physics_integrate_velocities(void) {
 // Collides objects, if resolve true will move a out of the collision zone
 static bool collide_objects(PhysicsObject *a, const PhysicsObject *b,
                             bool resolve) {
-    ContactInfo hit = collision_check(&a->object.collider, a->body.position,
-                                      &b->object.collider, a->body.position);
+    ContactInfo hit =
+        collision_check(&a->object.collider, a->body.position, a->body.roll,
+                        &b->object.collider, b->body.position, b->body.roll);
 
     if (!hit.hit) {
         return false;

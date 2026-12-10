@@ -44,14 +44,16 @@ typedef struct {
 } ContactInfo;
 
 // Closest point on (or inside) collider at `pos` to world-space point `pt`
-Vector3 collision_closest_point(const Collider *col, Vector3 pos, Vector3 pt);
+Vector3 collision_closest_point(const Collider *col, Vector3 pos, fp6_t roll,
+                                Vector3 pt);
 
 // True if world-space point `pt` lies inside or on the boundary of collider at
 // `pos`
-bool collision_point_in_collider(const Collider *col, Vector3 pos, Vector3 pt);
+bool collision_point_in_collider(const Collider *col, Vector3 pos, fp6_t roll,
+                                 Vector3 pt);
 
 // True if two convex colliders overlap
-ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
-                            Vector3 pos_b);
+ContactInfo collision_check(const Collider *a, Vector3 pos_a, fp6_t roll_a,
+                            const Collider *b, Vector3 pos_b, fp6_t roll_b);
 
 #endif // COLLISION_H

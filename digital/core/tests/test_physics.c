@@ -22,7 +22,7 @@ void test_physics_spawn(void) {
         .object = player_obj,
         .body = {.position = {0, 0, 0},
                  .velocity = {0, 0, 0},
-                 .theta = 0,
+                 .roll = 0,
                  .omega = 0},
     };
     PlayerSpawnResult player_spawn_result =
@@ -34,7 +34,7 @@ void test_physics_spawn(void) {
         .object = collectable_obj,
         .body = {.position = {10, 10, 10},
                  .velocity = {0, 0, 0},
-                 .theta = 0,
+                 .roll = 0,
                  .omega = 0},
     };
     ObjectRef ref[MAX_OBJECTS];

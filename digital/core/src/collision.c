@@ -262,9 +262,9 @@ ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
                                     .unknown_delta = false};
 
     // check with closest point
-    Vector3 pA = collision_closest_point(a, pos_a, pos_b);
-    Vector3 pB = collision_closest_point(b, pos_b, pA);
-    pA = collision_closest_point(a, pos_a, pB);
+    Vector3 skin_a = collision_closest_point(a, pos_a, pos_b);
+    Vector3 pB = collision_closest_point(b, pos_b, skin_a);
+    Vector3 pA = collision_closest_point(a, pos_a, pB);
 
     if (!collision_point_in_collider(b, pos_b, pA)) {
         return res;
@@ -273,7 +273,6 @@ ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
 
     // HAHAHAHA! IF ORIGINS ARENT INSIDE SOLID (SHOULDNT UNLESS FAST MOVING
     // OBJECTS) THEN I CAN USE THEM TO GET DELTA  :))))
-    Vector3 skin_a = collision_closest_point(a, pos_a, pos_b);
     Vector3 skin_b = collision_closest_point(b, pos_b, pos_a);
 
     res.delta = vec3_subtract(skin_b, skin_a);

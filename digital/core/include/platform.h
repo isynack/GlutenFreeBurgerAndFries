@@ -10,16 +10,16 @@
 #include <stdint.h>
 
 // Constants
-#define SCREEN_WIDTH 160u
-#define SCREEN_HEIGHT 128u
+#define SCREEN_WIDTH 480u
+#define SCREEN_HEIGHT 320u
 
-#define AUDIO_SAMPLE_RATE  8000u
+#define AUDIO_SAMPLE_RATE 8000u
 #define AUDIO_CHANNELS 3u
 
 #define STICK_MAX 1023u
 
 // Platform is responsible for debouncing
-#define BTN_FIRE (1u << 0)
+#define BTN_JUMP (1u << 0)
 #define BTN_USE (1u << 1)
 #define BTN_STRAFE (1u << 2)
 #define BTN_QUIT (1u << 15) // PC only for window close

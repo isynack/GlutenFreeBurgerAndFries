@@ -6,7 +6,7 @@
 
 #include "platform.h"
 
-#define WINDOW_SCALE 4
+#define WINDOW_SCALE 2
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_renderer;
@@ -160,7 +160,7 @@ void platform_get_input(PlatformInput *input) {
                                             : 512u;
 
     if (key[SDL_SCANCODE_LCTRL])
-        input->buttons |= BTN_FIRE;
+        input->buttons |= BTN_JUMP;
     if (key[SDL_SCANCODE_SPACE])
         input->buttons |= BTN_USE;
     if (key[SDL_SCANCODE_LALT])

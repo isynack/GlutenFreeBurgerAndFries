@@ -1,7 +1,9 @@
 #include "audio.h"
 #include "physics.h"
 #include "platform.h"
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/types.h>
 
 /* setup the renderer */
@@ -31,18 +33,18 @@
 
 /* Timing */
 
-#define TICRATE 35u   // game tick rate
+#define TICKRATE 10u  // game tick rate
 #define STALLOUT 200u // skip time after stallout
 
 static uint16_t s_last_ms;
-static uint32_t s_tic_acc;
+static uint32_t s_tick_acc;
 static uint16_t s_prev_buttons;
 
 /* 3D scene */
 
 S3L_Scene scene;
 
-S3L_Vec4 teleportPoint;
+// S3L_Vec4 teleportPoint;
 
 uint32_t frame = 0;
 uint32_t previousTriangle = 1000;
@@ -64,13 +66,37 @@ S3L_Vec4 toLight;
 uint16_t l0, l1, l2;
 S3L_Vec4 n0, n1, n2, nt;
 
+const Object player_obj = {
+    .state = ACTIVE,
+    .collider = {.type = SPHERE, .shape.sphere = {5}},
+};
+
+PlayerRef player_ref;
+
 void core_init(void) {
+    /* Time */
     s_last_ms = platform_get_ticks();
 
-    teleportPoint.x = 6 * S3L_F;
-    teleportPoint.y = -3 * S3L_F;
-    teleportPoint.z = 3 * S3L_F / 2;
-    teleportPoint.w = S3L_F;
+    /* Physics */
+    physics_init();
+    PhysicsObject player_phys = {
+        .object = player_obj,
+        .body = {.position = {0, 0, 0},
+                 .velocity = {0, 0, 0},
+                 .theta = 0,
+                 .omega = 0,
+                 .gravity_enabled = true},
+    };
+    PlayerSpawnResult result = physics_spawn_player(&player_phys);
+    player_ref = result.ref;
+    // TODO: What are we gonna do if the spawn fails, be sad I suppose
+    // (but of course it won't fail why would it)
+
+    /* Camera & rendering */
+    // teleportPoint.x = 6 * S3L_F;
+    // teleportPoint.y = -3 * S3L_F;
+    // teleportPoint.z = 3 * S3L_F / 2;
+    // teleportPoint.w = S3L_F;
 
     // TODO: Setup timing
 
@@ -80,9 +106,9 @@ void core_init(void) {
     S3L_model3DInit(sphere_vertices, S3L_ICOSPHERE_VERTEX_COUNT,
                     sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT, &model);
 
-    toLight.x = 1;
-    toLight.y = 1;
-    toLight.z = 1;
+    toLight.x = 10;
+    toLight.y = 10;
+    toLight.z = 10;
 
     S3L_vec3Normalize(&toLight);
 
@@ -92,10 +118,22 @@ void core_init(void) {
     scene.camera.transform.translation.z = -2 * S3L_F;
 }
 
-static void game_tic(const PlatformInput *in) {
+static void game_tick(const PlatformInput *in) {
+    /* Physics */
+    tick_physics();
+
+    // Is a const player, (non-mutable), thanks Rust-isms!
+    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
+    if (p != NULL) {
+        printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n",
+               p->body.position.x, p->body.position.y, p->body.position.z,
+               p->body.velocity.x, p->body.velocity.y, p->body.velocity.z);
+    }
+
+    /* Input */
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
 
-    if (pressed & BTN_FIRE)
+    if (pressed & BTN_JUMP)
         sound_play(SFX_GROUND);
     if (pressed & BTN_USE)
         sound_play(SFX_LOSE);
@@ -103,8 +141,18 @@ static void game_tic(const PlatformInput *in) {
     s_prev_buttons = in->buttons;
 }
 
+/*
+ * Draw a single S3L rendered pixel to the screen
+ * TODO: For the real PIC implementation of this it seems far from optimal to
+ * call a function every time a pixel is ready! Rather, turn this into a macro
+ * or inline it somehow to remove the overhead?
+ */
 static void draw_pixel(S3L_PixelInfo *p) {
     uint8_t r, g, b;
+
+    if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
+        p->barycentric[2] != 0)
+        return;
 
     r = 190;
     g = 81;
@@ -129,9 +177,21 @@ static void draw_pixel(S3L_PixelInfo *p) {
     // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
     // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
 
-    r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
-    g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
-    b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
+    // r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
+    // g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
+    // b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
+
+    int16_t f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
+
+    f = f << 1;
+    //
+    //     r = S3L_clamp(((int16_t)r) + f, 0, 255);
+    //     g = S3L_clamp(((int16_t)g) + f, 0, 255);
+    //     b = S3L_clamp(((int16_t)b) + f, 0, 255);
+
+    r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
+    g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
+    b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
 
     platform_set_pixel(p->x, p->y, r, g, b);
 }
@@ -157,6 +217,8 @@ static void render_frame(void) {
     platform_frame_end();
 }
 
+uint8_t pos = 0;
+
 uint8_t core_frame(void) {
     /* Setup */
     PlatformInput in;
@@ -168,16 +230,16 @@ uint8_t core_frame(void) {
     if (elapsed > STALLOUT)
         elapsed = STALLOUT;
 
-    s_tic_acc += (uint32_t)elapsed * TICRATE;
+    s_tick_acc += (uint32_t)elapsed * TICKRATE;
 
     /* Input */
     platform_get_input(&in);
     if (in.buttons & BTN_QUIT)
         return 0;
 
-    while (s_tic_acc >= 100u) {
-        s_tic_acc -= 1000u;
-        game_tic(&in);
+    while (s_tick_acc >= 1000u) {
+        s_tick_acc -= 1000u;
+        game_tick(&in);
     }
 
     /* Rendering */
@@ -186,8 +248,12 @@ uint8_t core_frame(void) {
     // now move and rotate the cube a little to see some movement:
     scene.models[0].transform.rotation.y += 10;
     scene.models[0].transform.rotation.x += 4;
-    // scene.models[0].transform.translation.x = S3L_sin((elapsed % 200) * 4);
-    // scene.models[0].transform.translation.y = S3L_sin((elapsed % 200) * 2) /
+
+    // scene.models[0].transform.translation.x = S3L_sin(++pos * 2 + 1) + 1;
+    // scene.models[0].transform.translation.y = S3L_sin(pos * 2) + 1;
+    // scene.models[0].transform.translation.x = S3L_cos(++pos * 2);
+    // scene.models[0].transform.translation.y = 8 * S3L_sin(pos * 2) + 512;
+    // scene.models[0].transform.translation.z = 2 * S3L_cos(pos * 6);
     // 2;
 
     return 1; /* continue */

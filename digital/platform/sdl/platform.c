@@ -17,7 +17,7 @@ static Uint64 s_start_ms;
 /**
  * Emulate LCD memory
  */
-static uint16_t s_framebuf[SCREEN_HEIGHT][SCREEN_WIDTH];
+static uint16_t pixels[SCREEN_HEIGHT * SCREEN_WIDTH];
 
 static void fail(const char *what) {
     SDL_LogError(SDL_LOG_CATEGORY_ERROR, "Error: %s\n", what);
@@ -69,7 +69,8 @@ void platform_init(void) {
         fail("SDL_CreateTexture");
     }
 
-    SDL_SetTextureScaleMode(s_texture, SDL_SCALEMODE_NEAREST); // Crisp pixels
+    // SDL_SetTextureScaleMode(s_texture, SDL_SCALEMODE_NEAREST); // Crisp
+    // pixels
 
     const SDL_AudioSpec spec = {
         .freq = AUDIO_SAMPLE_RATE,
@@ -106,25 +107,18 @@ uint16_t rgb888_to_rgb_565(uint8_t r, uint8_t g, uint8_t b) {
 /*
  * Set a single pixel of the framebuf
  */
-void platform_set_pixel(uint8_t x, uint8_t y, uint8_t r, uint8_t g, uint8_t b) {
-    s_framebuf[y][x] = rgb888_to_rgb_565(r, g, b);
+void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
+                        uint8_t b) {
+    pixels[y * SCREEN_WIDTH + x] = rgb888_to_rgb_565(r, g, b);
 }
 
-void platform_clear_screen() { memset(s_framebuf, 0, sizeof(s_framebuf)); }
-
-void platform_draw_column(uint8_t x, uint8_t y, uint8_t height,
-                          const uint16_t *pixels) {
-    for (uint8_t i = 0; i < height; i++) {
-        s_framebuf[y + i][x] = pixels[i];
-    }
-}
+void platform_clear_screen() { memset(pixels, 0, sizeof(pixels)); }
 
 /**
  * Display the frame buffer on the screen
  */
 void platform_frame_end(void) {
-    SDL_UpdateTexture(s_texture, NULL, s_framebuf,
-                      SCREEN_WIDTH * sizeof(uint16_t));
+    SDL_UpdateTexture(s_texture, NULL, pixels, SCREEN_WIDTH * sizeof(uint16_t));
     SDL_RenderClear(s_renderer);
     SDL_RenderTexture(s_renderer, s_texture, NULL, NULL);
     SDL_RenderPresent(s_renderer);

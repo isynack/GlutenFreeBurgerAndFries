@@ -93,6 +93,7 @@ void core_init(void) {
     // (but of course it won't fail why would it)
 
     /* Camera & rendering */
+
     // teleportPoint.x = 6 * S3L_F;
     // teleportPoint.y = -3 * S3L_F;
     // teleportPoint.z = 3 * S3L_F / 2;

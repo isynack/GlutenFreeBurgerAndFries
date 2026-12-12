@@ -1,10 +1,12 @@
 #include "audio.h"
 #include "collision.h"
+#include "fp_math.h"
 #include "physics.h"
 #include "platform.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <sys/types.h>
 
 /* setup the renderer */
@@ -101,6 +103,13 @@ int16_t c_z = -3 * S3L_F;
 int16_t around = 0;
 int16_t up_down = 0;
 
+void print_physics_obj(const PhysicsObject *p) {
+    printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d, roll: %d, omega: %d\n",
+           p->body.position.x, p->body.position.y, p->body.position.z,
+           p->body.velocity.x, p->body.velocity.y, p->body.velocity.z,
+           p->body.roll, p->body.omega);
+}
+
 void core_init(void) {
     /* Time */
     s_last_ms = platform_get_ticks();
@@ -115,7 +124,7 @@ void core_init(void) {
         .body = {.position = {0, 0, 0},
                  .velocity = {0, 0, 0},
                  .roll = 0,
-                 .omega = 0,
+                 .omega = 1,
                  .gravity_enabled = true},
     };
     PlayerSpawnResult player_result = physics_spawn_player(&player_phys);
@@ -131,6 +140,9 @@ void core_init(void) {
     };
     ObjectSpawnResult cube_result = physics_spawn_object(&cube_phys);
     cube_ref = cube_result.ref;
+
+    // Make the world scroll and not the player
+    physics_set_scroll_speed(8);
 
     /* Camera & rendering */
 
@@ -164,6 +176,8 @@ void core_init(void) {
 
     // shift the camera a little bit backwards
     scene.camera.transform.translation.z = c_z;
+    scene.camera.transform.rotation.x = -32;
+    // scene.camera.focalLength = 400;
 
     // shift the cube a little bit downwards
     scene.models[1].transform.translation.y = -2 * S3L_F;
@@ -172,6 +186,31 @@ void core_init(void) {
 static void game_tick(const PlatformInput *in) {
     /* Physics */
     tick_physics();
+
+    // Is a const player, (non-mutable), thanks Rust-isms!
+    const PhysicsObject p = *physics_get_player_by_ref(player_ref);
+
+    // Death
+    if (p.body.position.y < -8 * S3L_F) {
+        exit(0);
+    }
+
+    // Copy physics to rendering (TODO: integrate!)
+    scene.models[0].transform.translation.x = p.body.position.x;
+    scene.models[0].transform.translation.y = p.body.position.y;
+    scene.models[0].transform.translation.z = p.body.position.z;
+    scene.models[0].transform.rotation.x = p.body.roll;
+
+    // print_physics_obj(&p);
+
+    const PhysicsObject o = *physics_get_object_by_ref(cube_ref);
+    scene.models[1].transform.translation.z = o.body.position.z;
+    print_physics_obj(&o);
+
+    bool is_hitting = physics_is_player_hitting(player_ref, cube_ref);
+    if (is_hitting) {
+        printf("hitting: %d \n", is_hitting);
+    }
 
     /* Input */
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
@@ -204,11 +243,22 @@ static void game_tick(const PlatformInput *in) {
         around++;
     }
 
+    // if (in->r_stick_y > 600) {
+    //     // up
+    //     up_down += 10;
+    // } else if (in->r_stick_y < 400) {
+    //     up_down -= 10;
+    // }
+
+    // player input works, collisions get a little funny at the edges
+    // TODO: Really it should be in X to go left/right
     if (in->r_stick_y > 600) {
-        // up
-        up_down += 10;
+        // fwd
+        Vector3 input = {.x = 4, .y = 0, .z = 0};
+        physics_apply_player_input(player_ref, input);
     } else if (in->r_stick_y < 400) {
-        up_down -= 10;
+        Vector3 input = {.x = -4, .y = 0, .z = 0};
+        physics_apply_player_input(player_ref, input);
     }
 
     scene.camera.transform.rotation.y = around;
@@ -244,9 +294,9 @@ static void draw_pixel(S3L_PixelInfo *p) {
 
     switch (p->modelIndex) {
     case 0:
-        // if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
-        //     p->barycentric[2] != 0)
-        //     return;
+        if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
+            p->barycentric[2] != 0)
+            return;
 
         S3L_getIndexedTriangleValues(p->triangleIndex, sphere_model.triangles,
                                      sphere_normals, 3, &n0, &n1, &n2);
@@ -330,25 +380,7 @@ static void draw_pixel(S3L_PixelInfo *p) {
     platform_set_pixel(p->x, p->y, r, g, b);
 }
 
-void print_physics_obj(const PhysicsObject *p) {
-    printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n", p->body.position.x,
-           p->body.position.y, p->body.position.z, p->body.velocity.x,
-           p->body.velocity.y, p->body.velocity.z);
-}
-
 static void render_frame(void) {
-    // Is a const player, (non-mutable), thanks Rust-isms!
-    const PhysicsObject p = *physics_get_player_by_ref(player_ref);
-    scene.models[0].transform.translation.y = p.body.position.y;
-    print_physics_obj(&p);
-
-    const PhysicsObject o = *physics_get_object_by_ref(cube_ref);
-    print_physics_obj(&o);
-
-    bool is_hitting = physics_is_player_hitting(player_ref, cube_ref);
-    if (is_hitting) {
-        printf("hitting: %d \n", is_hitting);
-    }
 
     // scene.models[0].transform.rotation.y += 10;
     // scene.models[0].transform.rotation.x += 4;

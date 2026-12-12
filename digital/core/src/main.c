@@ -33,11 +33,11 @@
 
 /* Timing */
 
-#define TICKRATE 10u  // game tick rate
-#define STALLOUT 200u // skip time after stallout
+#define DELTA_TIME 16u      // ms per physics and input step
+#define MAX_FRAME_TIME 200u // max frame time
 
 static uint16_t s_last_ms;
-static uint32_t s_tick_acc;
+static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
 
 /* 3D scene */
@@ -115,21 +115,13 @@ void core_init(void) {
 
     S3L_sceneInit(&model, 1, &scene);
 
-    // shift the camera a little bit backwards so that it's not inside the cube:
+    // shift the camera a little bit backwards
     scene.camera.transform.translation.z = -2 * S3L_F;
 }
 
 static void game_tick(const PlatformInput *in) {
     /* Physics */
     tick_physics();
-
-    // Is a const player, (non-mutable), thanks Rust-isms!
-    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
-    if (p != NULL) {
-        printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n",
-               p->body.position.x, p->body.position.y, p->body.position.z,
-               p->body.velocity.x, p->body.velocity.y, p->body.velocity.z);
-    }
 
     /* Input */
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
@@ -198,6 +190,17 @@ static void draw_pixel(S3L_PixelInfo *p) {
 }
 
 static void render_frame(void) {
+    // Is a const player, (non-mutable), thanks Rust-isms!
+    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
+    if (p != NULL) {
+        // scene.models[0].transform.rotation.y += 10;
+        // scene.models[0].transform.rotation.x += 4;
+        scene.models[0].transform.translation.y = p->body.position.y;
+        printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n",
+               p->body.position.x, p->body.position.y, p->body.position.z,
+               p->body.velocity.x, p->body.velocity.y, p->body.velocity.z);
+    }
+
     S3L_newFrame();
 
     platform_clear_screen();
@@ -224,22 +227,24 @@ uint8_t core_frame(void) {
     /* Setup */
     PlatformInput in;
     uint16_t now = platform_get_ticks();
-    uint16_t elapsed = (uint16_t)(now - s_last_ms);
+    uint16_t elapsed = (uint16_t)(now - s_last_ms); // ms
 
     /* Timing */
     s_last_ms = now;
-    if (elapsed > STALLOUT)
-        elapsed = STALLOUT;
+    if (elapsed > MAX_FRAME_TIME)
+        elapsed = MAX_FRAME_TIME;
 
-    s_tick_acc += (uint32_t)elapsed * TICKRATE;
+    s_tick_accumulator += (uint32_t)elapsed;
+    // printf("elapsed: %d, ", elapsed);
+    // printf("s_tick_acc: %d\n", s_tick_accumulator);
 
     /* Input */
     platform_get_input(&in);
     if (in.buttons & BTN_QUIT)
         return 0;
 
-    while (s_tick_acc >= 1000u) {
-        s_tick_acc -= 1000u;
+    while (s_tick_accumulator >= DELTA_TIME) {
+        s_tick_accumulator -= DELTA_TIME;
         game_tick(&in);
     }
 
@@ -247,8 +252,6 @@ uint8_t core_frame(void) {
     render_frame();
 
     // now move and rotate the cube a little to see some movement:
-    scene.models[0].transform.rotation.y += 10;
-    scene.models[0].transform.rotation.x += 4;
 
     // scene.models[0].transform.translation.x = S3L_sin(++pos * 2 + 1) + 1;
     // scene.models[0].transform.translation.y = S3L_sin(pos * 2) + 1;

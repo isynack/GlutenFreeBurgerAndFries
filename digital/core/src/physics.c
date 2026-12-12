@@ -256,7 +256,7 @@ int16_t physics_get_scroll_speed(void) { return world.speed; }
 
 static void integrate_velocities(RigidBody *body) {
     if (body->gravity_enabled) {
-        body->velocity.y = (int16_t)(body->velocity.y + GRAVITY);
+        body->velocity.y = (int16_t)(body->velocity.y - GRAVITY);
         if (body->velocity.y > MAX_VELOCITY) {
             body->velocity.y = MAX_VELOCITY;
         }
@@ -431,7 +431,6 @@ void tick_physics_check_collisions(void) {
 }
 
 void tick_physics(void) {
-
     // update player position based on velocity and speed
     tick_physics_integrate_velocities();
 

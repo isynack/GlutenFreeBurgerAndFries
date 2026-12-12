@@ -203,11 +203,12 @@ bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
 }
 
 bool physics_is_player_hitting(PlayerRef player, ObjectRef ref) {
-    uint8_t count = *physics_get_num_player_hits_mut(player);
-    if (count == 0) {
+    uint8_t count = 0;
+    const ObjectRef *hits = physics_get_player_hits(player, &count);
+    if (hits == NULL || count == 0) {
         return false;
     }
-    ObjectRef *hits = physics_get_player_hits_mut(player, NULL);
+
     for (uint8_t i = 0; i < count; i++) {
         if (hits[i].index == ref.index &&
             hits[i].generation == ref.generation) {
@@ -277,9 +278,9 @@ static void integrate_velocities(RigidBody *body) {
     body->position = vec3_add(body->position, body->velocity);
 
     // Integrate roll angle and wrap within [0, 360) in Q10.6
-    body->theta = (int16_t)((body->theta + body->omega) % DEG_TO_FP(360));
-    if (body->theta < 0) {
-        body->theta = (int16_t)(body->theta + DEG_TO_FP(360));
+    body->roll = (int16_t)((body->roll + body->omega) % DEG_TO_FP(360));
+    if (body->roll < 0) {
+        body->roll = (int16_t)(body->roll + DEG_TO_FP(360));
     }
 }
 
@@ -287,15 +288,15 @@ static void integrate_velocities(RigidBody *body) {
 static void follow_parent(RigidBody *child, const RigidBody *parent) {
     Vector2 offset = {child->parented.local_offset.x,
                       child->parented.local_offset.y};
-    Vector2 rotated = fp6_rotate_vector_2d(offset, parent->theta);
+    Vector2 rotated = fp6_rotate_vector_2d(offset, parent->roll);
 
     Vector3 new_offset = {
-        .x = rotated.x, .y = rotated.y, .z = child->parented.local_offset.x};
+        .x = rotated.x, .y = rotated.y, .z = child->parented.local_offset.z};
 
     child->position = vec3_add(parent->position, new_offset);
 
-    child->theta =
-        fp6_angle_wrap((fp6_t)(parent->theta + child->theta + child->omega));
+    child->roll =
+        fp6_angle_wrap((fp6_t)(parent->roll + child->roll + child->omega));
 }
 
 static bool object_moves(const ObjectState *state) {
@@ -325,7 +326,6 @@ static bool object_collides(const ObjectState *state) {
 }
 
 void tick_physics_integrate_velocities(void) {
-    // integrate player velocity and position
     // Player integration
     for (uint8_t i = 0; i < MAX_PLAYERS; i++) {
         PhysicsObject *player = &world.players[i];
@@ -334,15 +334,16 @@ void tick_physics_integrate_velocities(void) {
         }
     }
 
-    // Independent objects (integrate velocity + world scroll)
+    // Independent objects (integrate velocity for moving objects + world scroll
+    // for all active/static/ghost objects)
     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
         PhysicsObject *obj = &world.objects[i];
-        if (!object_moves(&obj->object.state)) {
+        if (obj->object.state == INACTIVE) {
             continue;
         }
 
         if (object_ref_is_valid(obj->body.parented.parent)) {
-            // Verify parent still exists, if despawned, delete child
+            // Verify parent still exists; if despawned, delete child
             // immediately
             if (physics_get_object_by_ref(obj->body.parented.parent) == NULL) {
                 obj->object.state = INACTIVE;
@@ -377,8 +378,9 @@ void tick_physics_integrate_velocities(void) {
 // Collides objects, if resolve true will move a out of the collision zone
 static bool collide_objects(PhysicsObject *a, const PhysicsObject *b,
                             bool resolve) {
-    ContactInfo hit = collision_check(&a->object.collider, a->body.position,
-                                      &b->object.collider, a->body.position);
+    ContactInfo hit =
+        collision_check(&a->object.collider, a->body.position, a->body.roll,
+                        &b->object.collider, b->body.position, b->body.roll);
 
     if (!hit.hit) {
         return false;
@@ -397,6 +399,12 @@ static bool collide_objects(PhysicsObject *a, const PhysicsObject *b,
     // Move A away instead of B
     a->body.position = vec3_add(a->body.position, hit.delta);
 
+    // Only deflect velocity if moving INTO the surface (dot < 0)
+    if (vec3_dot(a->body.velocity, hit.delta) < 0) {
+        Vector3 v_normal = vec3_project(a->body.velocity, hit.delta);
+        a->body.velocity = vec3_subtract(a->body.velocity, v_normal);
+    }
+
     return true;
 }
 
@@ -414,16 +422,19 @@ void tick_physics_check_collisions(void) {
         if (!object_collides(&player->object.state)) {
             continue;
         }
+
         uint8_t hit_idx = 0;
         // Check collisions between player and objects
         for (uint8_t i_o = 0; i_o < MAX_OBJECTS; i_o++) {
             PhysicsObject *obj = &world.objects[i_o];
-            if (!object_collides(&obj->object.state)) {
+            if (obj->object.state == INACTIVE) {
                 continue;
             }
 
-            if (collide_objects(player, obj, true)) {
+            bool resolve = object_collides(&obj->object.state);
+            if (collide_objects(player, obj, resolve)) {
                 player_hits[i_p][hit_idx] = physics_get_object_ref(i_o);
+                hit_idx++;
                 num_player_hits[i_p] += 1;
             }
         }

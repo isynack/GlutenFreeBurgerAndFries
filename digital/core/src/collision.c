@@ -4,6 +4,26 @@
 #include "fp_math.h"
 #include <stddef.h>
 
+static inline Vector3 world_to_local_xy(Vector3 center, fp6_t roll,
+                                        Vector3 pt) {
+    if (roll == 0) {
+        return pt;
+    }
+    Vector3 offset = vec3_subtract(pt, center);
+    Vector3 rotated = vec3_rotate_z(offset, (fp6_t)(-roll));
+    return vec3_add(center, rotated);
+}
+
+static inline Vector3 local_to_world_xy(Vector3 center, fp6_t roll,
+                                        Vector3 local_pt) {
+    if (roll == 0) {
+        return local_pt;
+    }
+    Vector3 offset = vec3_subtract(local_pt, center);
+    Vector3 rotated = vec3_rotate_z(offset, roll);
+    return vec3_add(center, rotated);
+}
+
 // Closest 2D point on segment AB to point P (all coordinates in fp6_t)
 static Vector2 closest_point_seg_2d(Vector2 a, Vector2 b, Vector2 p) {
     Vector2 ab = vec2_subtract(b, a);
@@ -52,44 +72,39 @@ static Vector3 closest_point_on_sphere(Vector3 sphere_center, fp6_t radius,
     }
 
     fp6_t dist = fp6_sqrt_pro(dist_sq);
-    Vector3 out;
-    out.x = (fp6_t)(sphere_center.x + (delta.x * r) / dist);
-    out.y = (fp6_t)(sphere_center.y + (delta.y * r) / dist);
-    out.z = (fp6_t)(sphere_center.z + (delta.z * r) / dist);
-    return out;
+    Vector3Pro scaled_delta = vec3_scale_pro(delta, radius);
+    DemoteVector3 demoted = vec3_div_pro(scaled_delta, dist);
+    return vec3_add(sphere_center, demoted.res);
 }
 
 // Rectangle collision
 
 static bool point_in_rectangle(Vector3 center, fp6_t hw, fp6_t hh, fp6_t hd,
                                Vector3 point) {
-    fp6_pro_t dx = abs_pro((fp6_pro_t)point.x - center.x);
-    fp6_pro_t dy = abs_pro((fp6_pro_t)point.y - center.y);
-    fp6_pro_t dz = abs_pro((fp6_pro_t)point.z - center.z);
+    Vector3 delta = vec3_subtract(point, center);
+    Vector3 d = vec3_abs(delta);
 
-    return (dx <= hw) && (dy <= hh) && (dz <= hd);
+    return (d.x <= hw) && (d.y <= hh) && (d.z <= hd);
 }
 
 static Vector3 closest_point_on_rectangle(Vector3 center, fp6_t hw, fp6_t hh,
                                           fp6_t hd, Vector3 point) {
-    Vector3 out;
-    out.x = fp6_clamp(point.x, (fp6_t)(center.x - hw), (fp6_t)(center.x + hw));
-    out.y = fp6_clamp(point.y, (fp6_t)(center.y - hh), (fp6_t)(center.y + hh));
-    out.z = fp6_clamp(point.z, (fp6_t)(center.z - hd), (fp6_t)(center.z + hd));
-    return out;
+    Vector3 half = {.x = hw, .y = hh, .z = hd};
+    return vec3_clamp(point, vec3_subtract(center, half),
+                      vec3_add(center, half));
 }
 
 // Diamond collision
 
 static bool point_in_diamond(Vector3 center, fp6_t hw, fp6_t hh, fp6_t hd,
                              Vector3 point) {
-    fp6_pro_t dz = abs_pro((fp6_pro_t)point.z - center.z);
+    fp6_pro_t dz = fp6_abs_pro((fp6_pro_t)point.z - center.z);
     if (dz > hd) {
         return false;
     }
 
-    fp6_pro_t dx = abs_pro((fp6_pro_t)point.x - center.x);
-    fp6_pro_t dy = abs_pro((fp6_pro_t)point.y - center.y);
+    fp6_pro_t dx = fp6_abs_pro((fp6_pro_t)point.x - center.x);
+    fp6_pro_t dy = fp6_abs_pro((fp6_pro_t)point.y - center.y);
     fp6_pro_t w = hw;
     fp6_pro_t h = hh;
 
@@ -103,8 +118,8 @@ static Vector3 closest_point_on_diamond(Vector3 center, fp6_t hw, fp6_t hh,
 
     fp6_pro_t dx = (fp6_pro_t)point.x - center.x;
     fp6_pro_t dy = (fp6_pro_t)point.y - center.y;
-    fp6_pro_t ax = abs_pro(dx);
-    fp6_pro_t ay = abs_pro(dy);
+    fp6_pro_t ax = fp6_abs_pro(dx);
+    fp6_pro_t ay = fp6_abs_pro(dy);
     fp6_pro_t w = hw;
     fp6_pro_t h = hh;
 
@@ -130,7 +145,7 @@ static Vector3 closest_point_on_diamond(Vector3 center, fp6_t hw, fp6_t hh,
 
 static bool point_in_ramp(Vector3 center, fp6_t hw, fp6_t height, fp6_t length,
                           Vector3 point) {
-    fp6_pro_t dx = abs_pro((fp6_pro_t)point.x - center.x);
+    fp6_pro_t dx = fp6_abs_pro((fp6_pro_t)point.x - center.x);
     if (dx > hw) {
         return false;
     }
@@ -212,18 +227,25 @@ static Vector3 closest_point_on_ramp(Vector3 center, fp6_t hw, fp6_t height,
 
 // outer stuff
 
-Vector3 collision_closest_point(const Collider *col, Vector3 pos, Vector3 pt) {
+Vector3 collision_closest_point(const Collider *col, Vector3 pos, fp6_t roll,
+                                Vector3 pt) {
     switch (col->type) {
     case SPHERE:
         return closest_point_on_sphere(pos, col->shape.sphere.radius, pt);
-    case RECTANGLE:
-        return closest_point_on_rectangle(pos, col->shape.rectangle.half_w,
-                                          col->shape.rectangle.half_h,
-                                          col->shape.rectangle.half_d, pt);
-    case DIAMOND:
-        return closest_point_on_diamond(pos, col->shape.diamond.half_w,
-                                        col->shape.diamond.half_h,
-                                        col->shape.diamond.half_d, pt);
+    case RECTANGLE: {
+        Vector3 local_pt = world_to_local_xy(pos, roll, pt);
+        Vector3 local_closest = closest_point_on_rectangle(
+            pos, col->shape.rectangle.half_w, col->shape.rectangle.half_h,
+            col->shape.rectangle.half_d, local_pt);
+        return local_to_world_xy(pos, roll, local_closest);
+    }
+    case DIAMOND: {
+        Vector3 local_pt = world_to_local_xy(pos, roll, pt);
+        Vector3 local_closest = closest_point_on_diamond(
+            pos, col->shape.diamond.half_w, col->shape.diamond.half_h,
+            col->shape.diamond.half_d, local_pt);
+        return local_to_world_xy(pos, roll, local_closest);
+    }
     case RAMP:
         return closest_point_on_ramp(pos, col->shape.ramp.half_w,
                                      col->shape.ramp.height,
@@ -234,18 +256,23 @@ Vector3 collision_closest_point(const Collider *col, Vector3 pos, Vector3 pt) {
     }
 }
 
-bool collision_point_in_collider(const Collider *col, Vector3 pos, Vector3 pt) {
+bool collision_point_in_collider(const Collider *col, Vector3 pos, fp6_t roll,
+                                 Vector3 pt) {
     switch (col->type) {
     case SPHERE:
         return point_in_sphere(pos, col->shape.sphere.radius, pt);
-    case RECTANGLE:
+    case RECTANGLE: {
+        Vector3 local_pt = world_to_local_xy(pos, roll, pt);
         return point_in_rectangle(pos, col->shape.rectangle.half_w,
                                   col->shape.rectangle.half_h,
-                                  col->shape.rectangle.half_d, pt);
-    case DIAMOND:
+                                  col->shape.rectangle.half_d, local_pt);
+    }
+    case DIAMOND: {
+        Vector3 local_pt = world_to_local_xy(pos, roll, pt);
         return point_in_diamond(pos, col->shape.diamond.half_w,
                                 col->shape.diamond.half_h,
-                                col->shape.diamond.half_d, pt);
+                                col->shape.diamond.half_d, local_pt);
+    }
     case RAMP:
         return point_in_ramp(pos, col->shape.ramp.half_w,
                              col->shape.ramp.height, col->shape.ramp.length,
@@ -255,41 +282,60 @@ bool collision_point_in_collider(const Collider *col, Vector3 pos, Vector3 pt) {
     }
 }
 
-ContactInfo collision_check(const Collider *a, Vector3 pos_a, const Collider *b,
-                            Vector3 pos_b) {
+ContactInfo collision_check(const Collider *a, Vector3 pos_a, fp6_t roll_a,
+                            const Collider *b, Vector3 pos_b, fp6_t roll_b) {
     ContactInfo res = (ContactInfo){.hit = false,
                                     .delta = (Vector3){.x = 0, .y = 0, .z = 0},
                                     .unknown_delta = false};
 
     // check with closest point
-    Vector3 pA = collision_closest_point(a, pos_a, pos_b);
-    Vector3 pB = collision_closest_point(b, pos_b, pA);
-    pA = collision_closest_point(a, pos_a, pB);
+    Vector3 skin_a = collision_closest_point(a, pos_a, roll_a, pos_b);
+    Vector3 pB = collision_closest_point(b, pos_b, roll_b, skin_a);
+    Vector3 pA = collision_closest_point(a, pos_a, roll_a, pB);
 
-    if (!collision_point_in_collider(b, pos_b, pA)) {
+    if (!collision_point_in_collider(b, pos_b, roll_b, pA)) {
         return res;
     }
     res.hit = true;
 
     // HAHAHAHA! IF ORIGINS ARENT INSIDE SOLID (SHOULDNT UNLESS FAST MOVING
     // OBJECTS) THEN I CAN USE THEM TO GET DELTA  :))))
-    Vector3 skin_a = collision_closest_point(a, pos_a, pos_b);
-    Vector3 skin_b = collision_closest_point(b, pos_b, pos_a);
+    Vector3 skin_b = collision_closest_point(b, pos_b, roll_b, pos_a);
 
-    res.delta = vec3_subtract(skin_b, skin_a);
+    if (a->type == SPHERE) {
+        // Exact analytical push-out for a sphere from the closest surface point
+        // on B
+        Vector3 diff = vec3_subtract(pos_a, skin_b);
+        fp6_pro_t dist_sq = vec3_dist_sq(diff);
+        fp6_t r = a->shape.sphere.radius;
 
-    // check if Rect vs Rect to move to smallest side if corner collision
-    if (a->type == RECTANGLE && b->type == RECTANGLE) {
-        Vector3 delta_abs = vec3_abs(res.delta);
-        if (delta_abs.x <= delta_abs.y && delta_abs.x <= delta_abs.z) {
-            res.delta.y = 0;
-            res.delta.z = 0;
-        } else if (delta_abs.y <= delta_abs.x && delta_abs.y <= delta_abs.z) {
-            res.delta.x = 0;
-            res.delta.z = 0;
-        } else {
-            res.delta.x = 0;
-            res.delta.y = 0;
+        if (dist_sq == 0) {
+            res.unknown_delta = true;
+            return res;
+        }
+
+        fp6_t dist = fp6_sqrt_pro(dist_sq);
+        fp6_t pen = (fp6_t)(r - dist);
+        DemoteVector3 push = vec3_div_pro(vec3_scale_pro(diff, pen), dist);
+        res.delta = push.res;
+    } else {
+        res.delta = vec3_subtract(skin_b, skin_a);
+
+        // check if Rect vs Rect to move to smallest side if corner collision
+        if (a->type == RECTANGLE && b->type == RECTANGLE && roll_a == 0 &&
+            roll_b == 0) {
+            Vector3 delta_abs = vec3_abs(res.delta);
+            if (delta_abs.x <= delta_abs.y && delta_abs.x <= delta_abs.z) {
+                res.delta.y = 0;
+                res.delta.z = 0;
+            } else if (delta_abs.y <= delta_abs.x &&
+                       delta_abs.y <= delta_abs.z) {
+                res.delta.x = 0;
+                res.delta.z = 0;
+            } else {
+                res.delta.x = 0;
+                res.delta.y = 0;
+            }
         }
     }
 

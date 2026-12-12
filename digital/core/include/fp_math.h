@@ -242,6 +242,26 @@ static inline Vector3 vec3_clamp(Vector3 val, Vector3 min_v, Vector3 max_v) {
     };
 }
 
+static inline fp6_pro_t vec3_dot(Vector3 a, Vector3 b) {
+    return (fp6_pro_t)a.x * b.x + (fp6_pro_t)a.y * b.y + (fp6_pro_t)a.z * b.z;
+}
+
+static inline Vector3 vec3_project(Vector3 v, Vector3 onto) {
+    fp6_pro_t denom = vec3_dist_sq(onto); // onto . onto (in Q20.12)
+    if (denom == 0) {
+        return (Vector3){0, 0, 0};
+    }
+
+    fp6_pro_t dot = vec3_dot(v, onto); // v . onto (in Q20.12)
+
+    // need to compute in 64-bit to avoid overflow
+    return (Vector3){
+        .x = (fp6_t)(((int64_t)dot * onto.x) / denom),
+        .y = (fp6_t)(((int64_t)dot * onto.y) / denom),
+        .z = (fp6_t)(((int64_t)dot * onto.z) / denom),
+    };
+}
+
 // Vector3 Pro
 
 static inline Vector3Pro vec3_to_pro(Vector3 v) {

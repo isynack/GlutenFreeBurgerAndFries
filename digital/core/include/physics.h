@@ -43,11 +43,11 @@ typedef ObjectRef PlayerRef; // Alias for player object reference (since
 #define INVALID_PLAYER_REF ((PlayerRef){.index = 0xFFu, .generation = 0u})
 
 static inline bool object_ref_is_valid(ObjectRef ref) {
-    return ref.index < MAX_OBJECTS;
+    return (ref.index < MAX_OBJECTS) && (ref.generation != 0);
 }
 
 static inline bool player_ref_is_valid(PlayerRef ref) {
-    return ref.index < MAX_PLAYERS;
+    return (ref.index < MAX_PLAYERS) && (ref.generation != 0);
 }
 
 // Object states

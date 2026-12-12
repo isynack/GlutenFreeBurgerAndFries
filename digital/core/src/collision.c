@@ -75,13 +75,6 @@ static Vector3 closest_point_on_sphere(Vector3 sphere_center, fp6_t radius,
     Vector3Pro scaled_delta = vec3_scale_pro(delta, radius);
     DemoteVector3 demoted = vec3_div_pro(scaled_delta, dist);
     return vec3_add(sphere_center, demoted.res);
-
-    // Vector3 out;
-    // out.x = (fp6_t)(sphere_center.x + (delta.x * r) / dist);
-    // out.y = (fp6_t)(sphere_center.y + (delta.y * r) / dist);
-    // out.z = (fp6_t)(sphere_center.z + (delta.z * r) / dist);
-    // return out;
-    // return vec3_
 }
 
 // Rectangle collision
@@ -309,20 +302,40 @@ ContactInfo collision_check(const Collider *a, Vector3 pos_a, fp6_t roll_a,
     // OBJECTS) THEN I CAN USE THEM TO GET DELTA  :))))
     Vector3 skin_b = collision_closest_point(b, pos_b, roll_b, pos_a);
 
-    res.delta = vec3_subtract(skin_b, skin_a);
+    if (a->type == SPHERE) {
+        // Exact analytical push-out for a sphere from the closest surface point
+        // on B
+        Vector3 diff = vec3_subtract(pos_a, skin_b);
+        fp6_pro_t dist_sq = vec3_dist_sq(diff);
+        fp6_t r = a->shape.sphere.radius;
 
-    // check if Rect vs Rect to move to smallest side if corner collision
-    if (a->type == RECTANGLE && b->type == RECTANGLE) {
-        Vector3 delta_abs = vec3_abs(res.delta);
-        if (delta_abs.x <= delta_abs.y && delta_abs.x <= delta_abs.z) {
-            res.delta.y = 0;
-            res.delta.z = 0;
-        } else if (delta_abs.y <= delta_abs.x && delta_abs.y <= delta_abs.z) {
-            res.delta.x = 0;
-            res.delta.z = 0;
-        } else {
-            res.delta.x = 0;
-            res.delta.y = 0;
+        if (dist_sq == 0) {
+            res.unknown_delta = true;
+            return res;
+        }
+
+        fp6_t dist = fp6_sqrt_pro(dist_sq);
+        fp6_t pen = (fp6_t)(r - dist);
+        DemoteVector3 push = vec3_div_pro(vec3_scale_pro(diff, pen), dist);
+        res.delta = push.res;
+    } else {
+        res.delta = vec3_subtract(skin_b, skin_a);
+
+        // check if Rect vs Rect to move to smallest side if corner collision
+        if (a->type == RECTANGLE && b->type == RECTANGLE && roll_a == 0 &&
+            roll_b == 0) {
+            Vector3 delta_abs = vec3_abs(res.delta);
+            if (delta_abs.x <= delta_abs.y && delta_abs.x <= delta_abs.z) {
+                res.delta.y = 0;
+                res.delta.z = 0;
+            } else if (delta_abs.y <= delta_abs.x &&
+                       delta_abs.y <= delta_abs.z) {
+                res.delta.x = 0;
+                res.delta.z = 0;
+            } else {
+                res.delta.x = 0;
+                res.delta.y = 0;
+            }
         }
     }
 

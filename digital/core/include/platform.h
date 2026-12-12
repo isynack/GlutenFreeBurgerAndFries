@@ -28,8 +28,10 @@
 
 typedef struct {
     uint16_t buttons;
-    uint16_t stick_x;
-    uint16_t stick_y;
+    uint16_t l_stick_x;
+    uint16_t l_stick_y;
+    uint16_t r_stick_x;
+    uint16_t r_stick_y;
 } PlatformInput;
 
 /* Functions */

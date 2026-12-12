@@ -146,12 +146,19 @@ void platform_get_input(PlatformInput *input) {
     }
 
     key = SDL_GetKeyboardState(NULL);
-    input->stick_x = key[SDL_SCANCODE_LEFT]    ? 0u
-                     : key[SDL_SCANCODE_RIGHT] ? STICK_MAX
-                                               : 512u;
-    input->stick_y = key[SDL_SCANCODE_DOWN] ? 0u
-                     : key[SDL_SCANCODE_UP] ? STICK_MAX
-                                            : 512u;
+    input->l_stick_x = key[SDL_SCANCODE_LEFT]    ? 0u
+                       : key[SDL_SCANCODE_RIGHT] ? STICK_MAX
+                                                 : 512u;
+    input->l_stick_y = key[SDL_SCANCODE_DOWN] ? 0u
+                       : key[SDL_SCANCODE_UP] ? STICK_MAX
+                                              : 512u;
+
+    input->r_stick_x = key[SDL_SCANCODE_A]   ? 0u
+                       : key[SDL_SCANCODE_D] ? STICK_MAX
+                                             : 512u;
+    input->r_stick_y = key[SDL_SCANCODE_S]   ? 0u
+                       : key[SDL_SCANCODE_W] ? STICK_MAX
+                                             : 512u;
 
     if (key[SDL_SCANCODE_LCTRL])
         input->buttons |= BTN_JUMP;

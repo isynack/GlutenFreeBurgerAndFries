@@ -800,6 +800,20 @@ static inline void S3L_rotate2DPoint(S3L_Unit *x, S3L_Unit *y, S3L_Unit angle);
   m,0,  0,m,  m,m,\
   0,0,  0,m,  m,0
 
+  #define CUBE_NORMALS\
+     0,  0, -1, /* front  */\
+     0,  0, -1,\
+     1,  0,  0, /* right  */\
+     1,  0,  0,\
+     0,  0,  1, /* back   */\
+     0,  0,  1,\
+    -1,  0,  0, /* left   */\
+    -1,  0,  0,\
+     0,  1,  0, /* top    */\
+     0,  1,  0,\
+     0, -1,  0, /* bottom */\
+     0, -1,  0
+
 /** Predefined verticies of a 0 subdiv icosphere */
 #define ICOSPHERE_A 135 /* round(512 / (2 * sqrt(1 + phi^2)))   */
 #define ICOSPHERE_B 218 /* round(512 * phi / (2 * sqrt(1 + phi^2))) */

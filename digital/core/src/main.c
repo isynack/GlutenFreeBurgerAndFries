@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "collision.h"
 #include "physics.h"
 #include "platform.h"
 #include <stdbool.h>
@@ -36,6 +37,8 @@
 #define DELTA_TIME 16u      // ms per physics and input step
 #define MAX_FRAME_TIME 200u // max frame time
 
+#define MODEL_COUNT 2
+
 static uint16_t s_last_ms;
 static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
@@ -60,7 +63,15 @@ S3L_Unit sphere_vertices[] = {ICOSPHERE_VERTICES(S3L_F)};
 S3L_Index sphere_triangles[] = {ICOSPHERE_TRIANGLES};
 S3L_Unit sphere_normals[] = {ICOSPHERE_NORMALS};
 
-S3L_Model3D model; // 3D model, has a geometry, position, rotation etc.
+S3L_Model3D sphere_model;
+
+S3L_Unit cube_vertices[] = {S3L_CUBE_VERTICES(2 * S3L_F)};
+S3L_Index cube_triangles[] = {S3L_CUBE_TRIANGLES};
+S3L_Unit cube_normals[] = {CUBE_NORMALS};
+
+S3L_Model3D cube_model;
+
+S3L_Model3D models[MODEL_COUNT];
 
 S3L_Vec4 toLight;
 uint16_t l0, l1, l2;
@@ -68,10 +79,27 @@ S3L_Vec4 n0, n1, n2, nt;
 
 const Object player_obj = {
     .state = ACTIVE,
-    .collider = {.type = SPHERE, .shape.sphere = {5}},
+    .collider = {.type = SPHERE, .shape.sphere = {256}},
+};
+
+const Object cube_obj = {
+    .state = ACTIVE,
+    .collider = {.type = RECTANGLE,
+                 .shape.rectangle =
+                     {
+                         .half_w = 512,
+                         .half_h = 512,
+                         .half_d = 512,
+                     }},
 };
 
 PlayerRef player_ref;
+PlayerRef cube_ref;
+
+int16_t c_x = 0;
+int16_t c_z = -3 * S3L_F;
+int16_t around = 0;
+int16_t up_down = 0;
 
 void core_init(void) {
     /* Time */
@@ -79,18 +107,30 @@ void core_init(void) {
 
     /* Physics */
     physics_init();
+
+    /* physics objects */
+
     PhysicsObject player_phys = {
         .object = player_obj,
         .body = {.position = {0, 0, 0},
                  .velocity = {0, 0, 0},
-                 .theta = 0,
+                 .roll = 0,
                  .omega = 0,
                  .gravity_enabled = true},
     };
-    PlayerSpawnResult result = physics_spawn_player(&player_phys);
-    player_ref = result.ref;
-    // TODO: What are we gonna do if the spawn fails, be sad I suppose
-    // (but of course it won't fail why would it)
+    PlayerSpawnResult player_result = physics_spawn_player(&player_phys);
+    player_ref = player_result.ref;
+
+    PhysicsObject cube_phys = {
+        .object = cube_obj,
+        .body = {.position = {0, -1024, 0},
+                 .velocity = {0, 0, 0},
+                 .roll = 0,
+                 .omega = 0,
+                 .gravity_enabled = false},
+    };
+    ObjectSpawnResult cube_result = physics_spawn_object(&cube_phys);
+    cube_ref = cube_result.ref;
 
     /* Camera & rendering */
 
@@ -105,7 +145,14 @@ void core_init(void) {
     //                 S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
 
     S3L_model3DInit(sphere_vertices, S3L_ICOSPHERE_VERTEX_COUNT,
-                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT, &model);
+                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT,
+                    &sphere_model);
+
+    S3L_model3DInit(cube_vertices, S3L_CUBE_VERTEX_COUNT, cube_triangles,
+                    S3L_CUBE_TRIANGLE_COUNT, &cube_model);
+
+    models[0] = sphere_model;
+    models[1] = cube_model;
 
     toLight.x = 10;
     toLight.y = 10;
@@ -113,10 +160,13 @@ void core_init(void) {
 
     S3L_vec3Normalize(&toLight);
 
-    S3L_sceneInit(&model, 1, &scene);
+    S3L_sceneInit(models, MODEL_COUNT, &scene);
 
     // shift the camera a little bit backwards
-    scene.camera.transform.translation.z = -2 * S3L_F;
+    scene.camera.transform.translation.z = c_z;
+
+    // shift the cube a little bit downwards
+    scene.models[1].transform.translation.y = -2 * S3L_F;
 }
 
 static void game_tick(const PlatformInput *in) {
@@ -131,6 +181,49 @@ static void game_tick(const PlatformInput *in) {
     if (pressed & BTN_USE)
         sound_play(SFX_LOSE);
 
+    // TODO: simplistic camera controller does not take into account camera
+    // rotation, so always moves along x, y rails rather than relative to camera
+    if (in->l_stick_x > 600) {
+        // right
+        c_x += 10;
+    } else if (in->l_stick_x < 400) {
+        c_x -= 10;
+    }
+
+    if (in->l_stick_y > 600) {
+        // up
+        c_z += 10;
+    } else if (in->l_stick_y < 400) {
+        c_z -= 10;
+    }
+
+    if (in->r_stick_x > 600) {
+        // right
+        around--;
+    } else if (in->r_stick_x < 400) {
+        around++;
+    }
+
+    if (in->r_stick_y > 600) {
+        // up
+        up_down += 10;
+    } else if (in->r_stick_y < 400) {
+        up_down -= 10;
+    }
+
+    scene.camera.transform.rotation.y = around;
+    scene.camera.transform.translation.y = up_down;
+    scene.camera.transform.translation.x = c_x;
+    scene.camera.transform.translation.z = c_z;
+    // scene.camera.transform.translation.y = c_y;
+
+    // camera orbit is too hard
+    // S3L_Unit c_sin = S3L_sin(around);
+    // S3L_Unit c_cos = S3L_cos(around);
+    // scene.camera.transform.translation.x = c_sin;
+    // scene.camera.transform.translation.z = -S3L_F + 2 * c_cos;
+    // scene.camera.transform.rotation.y = around;
+
     s_prev_buttons = in->buttons;
 }
 
@@ -142,64 +235,126 @@ static void game_tick(const PlatformInput *in) {
  */
 static void draw_pixel(S3L_PixelInfo *p) {
     uint8_t r, g, b;
-
-    if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
-        p->barycentric[2] != 0)
-        return;
+    int16_t f;
+    int16_t l;
 
     r = 190;
     g = 81;
     b = 195;
 
-    // r = S3L_min(p->triangleIndex, 255);
-    // g = r;
-    // b = r;
+    switch (p->modelIndex) {
+    case 0:
+        // if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
+        //     p->barycentric[2] != 0)
+        //     return;
 
-    S3L_getIndexedTriangleValues(p->triangleIndex, model.triangles,
-                                 sphere_normals, 3, &n0, &n1, &n2);
+        S3L_getIndexedTriangleValues(p->triangleIndex, sphere_model.triangles,
+                                     sphere_normals, 3, &n0, &n1, &n2);
 
-    l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) / 2;
-    l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511) / 2;
-    l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511, 511) / 2;
+        l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) / 2;
+        l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511) / 2;
+        l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511, 511) / 2;
 
-    int16_t l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
-    // int16_t l = S3L_interpolateBarycentric(48, 40, 102, p->barycentric);
+        l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
+        // int16_t l = S3L_interpolateBarycentric(48, 40, 102, p->barycentric);
 
-    // S3L_Unit fog = 0;
-    // r = S3L_clamp(((S3L_Unit)r * l) - fog, 0, 255);
-    // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
-    // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
+        // S3L_Unit fog = 0;
+        // r = S3L_clamp(((S3L_Unit)r * l) - fog, 0, 255);
+        // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
+        // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
 
-    // r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
-    // g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
-    // b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
+        // r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
+        // g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
+        // b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
 
-    int16_t f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
+        f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
 
-    f = f << 1;
-    //
-    //     r = S3L_clamp(((int16_t)r) + f, 0, 255);
-    //     g = S3L_clamp(((int16_t)g) + f, 0, 255);
-    //     b = S3L_clamp(((int16_t)b) + f, 0, 255);
+        f = f << 1;
+        //
+        //     r = S3L_clamp(((int16_t)r) + f, 0, 255);
+        //     g = S3L_clamp(((int16_t)g) + f, 0, 255);
+        //     b = S3L_clamp(((int16_t)b) + f, 0, 255);
 
-    r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
-    g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
-    b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
+        r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
+        g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
+        b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
+        break;
+    case 1:
+        if (p->triangleIndex == 0 || p->triangleIndex == 1 ||
+            p->triangleIndex == 4 || p->triangleIndex == 5) {
+            // brightest
+            r += 50;
+            g += 50;
+            b += 50;
+        } else if (p->triangleIndex == 2 || p->triangleIndex == 3 ||
+                   p->triangleIndex == 6 || p->triangleIndex == 7) {
+            // middle
+            r += 25;
+            g += 25;
+            b += 25;
+        } else {
+            // dimmest
+            r += 10;
+            g += 10;
+            b += 10;
+        }
+        //         if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
+        //             p->barycentric[2] != 0) {
+        //             r += 50;
+        //             g += 50;
+        //             b += 50;
+        //         }
+        //
+        //         S3L_getIndexedTriangleValues(p->triangleIndex,
+        //         cube_model.triangles,
+        //                                      cube_normals, 3, &n0, &n1, &n2);
+        //
+        //         l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) /
+        //         2; l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511)
+        //         / 2; l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511,
+        //         511) / 2;
+        //
+        //         int16_t f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
+        //
+        //         l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
+        //
+        //         f = f << 1;
+        //
+        //         r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
+        //         g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
+        //         b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
+
+        break;
+    }
 
     platform_set_pixel(p->x, p->y, r, g, b);
 }
 
+void print_physics_obj(const PhysicsObject *p) {
+    printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n", p->body.position.x,
+           p->body.position.y, p->body.position.z, p->body.velocity.x,
+           p->body.velocity.y, p->body.velocity.z);
+}
+
 static void render_frame(void) {
     // Is a const player, (non-mutable), thanks Rust-isms!
-    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
-    if (p != NULL) {
-        // scene.models[0].transform.rotation.y += 10;
-        // scene.models[0].transform.rotation.x += 4;
-        scene.models[0].transform.translation.y = p->body.position.y;
-        printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n",
-               p->body.position.x, p->body.position.y, p->body.position.z,
-               p->body.velocity.x, p->body.velocity.y, p->body.velocity.z);
+    const PhysicsObject p = *physics_get_player_by_ref(player_ref);
+    scene.models[0].transform.translation.y = p.body.position.y;
+    print_physics_obj(&p);
+
+    const PhysicsObject o = *physics_get_object_by_ref(cube_ref);
+    print_physics_obj(&o);
+
+    bool is_hitting = physics_is_player_hitting(player_ref, cube_ref);
+    if (is_hitting) {
+        printf("hitting: %d \n", is_hitting);
     }
+
+    // scene.models[0].transform.rotation.y += 10;
+    // scene.models[0].transform.rotation.x += 4;
+
+    // scene.models[1].transform.rotation.y += 10;
+    // scene.models[1].transform.rotation.x += 4;
 
     S3L_newFrame();
 
@@ -252,6 +407,9 @@ uint8_t core_frame(void) {
     render_frame();
 
     // now move and rotate the cube a little to see some movement:
+
+    // scene.camera.transform.rotation.x += 10;
+    // scene.camera.transform.rotation.z += 10;
 
     // scene.models[0].transform.translation.x = S3L_sin(++pos * 2 + 1) + 1;
     // scene.models[0].transform.translation.y = S3L_sin(pos * 2) + 1;

@@ -9,26 +9,30 @@
 
 #include <stdint.h>
 
-// Constants
-#define SCREEN_WIDTH 160u
-#define SCREEN_HEIGHT 128u
+/* Constants */
+#define SCREEN_WIDTH 480u
+#define SCREEN_HEIGHT 320u
 
-#define AUDIO_SAMPLE_RATE  8000u
+#define AUDIO_SAMPLE_RATE 8000u
 #define AUDIO_CHANNELS 3u
 
 #define STICK_MAX 1023u
 
-// Button bits; platform does debouncing
-#define BTN_FIRE (1u << 0)
+// Platform is responsible for debouncing
+#define BTN_JUMP (1u << 0)
 #define BTN_USE (1u << 1)
 #define BTN_STRAFE (1u << 2)
 #define BTN_QUIT (1u << 15) // PC only for window close
+
+/* Data types */
 
 typedef struct {
     uint16_t buttons;
     uint16_t stick_x;
     uint16_t stick_y;
 } PlatformInput;
+
+/* Functions */
 
 // Bring up display, input, tick timer, and output audio
 void platform_init(void);
@@ -38,12 +42,9 @@ void platform_init(void);
 // SDL: Potentially implement slow-mode timing.
 void platform_frame_begin(void);
 
-// Draw one virtical strip of pixels at screen column x, rows y..y+height-1.
-// The 3D view uses y = 0, height = VIEW_HEIGHT while the status bar redraws for y >= VIEW_HEIGHT.
-// Each platform copies the pixels before returning so the core may reuse its buffer.
-//
-// Pixels are native-endian RGB565.
-void platform_draw_column(uint8_t x, uint8_t y, uint8_t height, const uint16_t* pixels);
+void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b);
+
+void platform_clear_screen();
 
 // Called once after the last column of a frame.
 // PIC: Wait for the frame to complete.

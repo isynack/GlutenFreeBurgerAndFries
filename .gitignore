@@ -2,5 +2,6 @@ build/
 .cache/
 /digital/platform/pic24/dist/
 /digital/platform/pic24/.generated_files
+compile_commands.json
 # reference only:
 libs/Adafruit-*

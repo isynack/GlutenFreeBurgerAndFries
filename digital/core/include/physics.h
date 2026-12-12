@@ -22,7 +22,7 @@
 // BECAUSE ITS A PIC24F, HAVE TO USE FIXEDPOINT THEN CONVERT TO PIXELS FOR
 // RENDERING.
 
-#define GRAVITY ((fp6_t)32)           // 0.5 px/tick^2
+#define GRAVITY ((fp6_t)3)            // px/tick^2
 #define MAX_VELOCITY PX_TO_FP(10)     // 10.0 px/tick (640)
 #define JUMP_VELOCITY ((fp6_t) - 384) // -6.0 px/tick upward impulse
 

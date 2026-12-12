@@ -1,63 +1,264 @@
-#include "platform.h"
 #include "audio.h"
+#include "physics.h"
+#include "platform.h"
+#include <stdbool.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <sys/types.h>
 
-#define TICRATE  35u  /* Game tick rate (Hz) */
-#define STALLOUT 200u /* Skip time after stallout */
+/* setup the renderer */
+
+#define TEXTURES 1 // whether to use textures for the level
+#define FOG 1
+
+#define S3L_RESOLUTION_X SCREEN_WIDTH
+#define S3L_RESOLUTION_Y SCREEN_HEIGHT
+
+#define S3L_NEAR (S3L_F / 5)
+
+#define S3L_USE_WIDER_TYPES 0
+
+#define S3L_FLAT 0
+#define S3L_NEAR_CROSS_STRATEGY 0
+#define S3L_PERSPECTIVE_CORRECTION 2
+#define S3L_SORT 0
+#define S3L_STENCIL_BUFFER 0
+#define S3L_Z_BUFFER 1
+
+#define S3L_MAX_TRIANGES_DRAWN 512
+
+#define S3L_PIXEL_FUNCTION draw_pixel
+
+#include "renderer.h"
+
+/* Timing */
+
+#define DELTA_TIME 16u      // ms per physics and input step
+#define MAX_FRAME_TIME 200u // max frame time
 
 static uint16_t s_last_ms;
-static uint32_t s_tic_acc; /* Elapsed MS * tick rate */
+static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
 
+/* 3D scene */
+
+S3L_Scene scene;
+
+// S3L_Vec4 teleportPoint;
+
+uint32_t frame = 0;
+uint32_t previousTriangle = 1000;
+
+// we'll use a predefined geometry of a cube from the library:
+
+// S3L_Unit cubeVertices[] = {S3L_CUBE_VERTICES(S3L_F)};
+// S3L_Index cubeTriangles[] = {S3L_CUBE_TRIANGLES};
+//
+// S3L_Model3D cubeModel; // 3D model, has a geometry, position, rotation etc.
+
+S3L_Unit sphere_vertices[] = {ICOSPHERE_VERTICES(S3L_F)};
+S3L_Index sphere_triangles[] = {ICOSPHERE_TRIANGLES};
+S3L_Unit sphere_normals[] = {ICOSPHERE_NORMALS};
+
+S3L_Model3D model; // 3D model, has a geometry, position, rotation etc.
+
+S3L_Vec4 toLight;
+uint16_t l0, l1, l2;
+S3L_Vec4 n0, n1, n2, nt;
+
+const Object player_obj = {
+    .state = ACTIVE,
+    .collider = {.type = SPHERE, .shape.sphere = {5}},
+};
+
+PlayerRef player_ref;
+
 void core_init(void) {
+    /* Time */
     s_last_ms = platform_get_ticks();
+
+    /* Physics */
+    physics_init();
+    PhysicsObject player_phys = {
+        .object = player_obj,
+        .body = {.position = {0, 0, 0},
+                 .velocity = {0, 0, 0},
+                 .theta = 0,
+                 .omega = 0,
+                 .gravity_enabled = true},
+    };
+    PlayerSpawnResult result = physics_spawn_player(&player_phys);
+    player_ref = result.ref;
+    // TODO: What are we gonna do if the spawn fails, be sad I suppose
+    // (but of course it won't fail why would it)
+
+    /* Camera & rendering */
+
+    // teleportPoint.x = 6 * S3L_F;
+    // teleportPoint.y = -3 * S3L_F;
+    // teleportPoint.z = 3 * S3L_F / 2;
+    // teleportPoint.w = S3L_F;
+
+    // TODO: Setup timing
+
+    // S3L_model3DInit(cubeVertices, S3L_CUBE_VERTEX_COUNT, cubeTriangles,
+    //                 S3L_CUBE_TRIANGLE_COUNT, &cubeModel);
+
+    S3L_model3DInit(sphere_vertices, S3L_ICOSPHERE_VERTEX_COUNT,
+                    sphere_triangles, S3L_ICOSPHERE_TRIANGLE_COUNT, &model);
+
+    toLight.x = 10;
+    toLight.y = 10;
+    toLight.z = 10;
+
+    S3L_vec3Normalize(&toLight);
+
+    S3L_sceneInit(&model, 1, &scene);
+
+    // shift the camera a little bit backwards
+    scene.camera.transform.translation.z = -2 * S3L_F;
 }
 
-static void game_tic(const PlatformInput *in) {
+static void game_tick(const PlatformInput *in) {
+    /* Physics */
+    tick_physics();
+
+    /* Input */
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
 
-    if (pressed & BTN_FIRE)
-        sound_play(SFX_PISTOL);
+    if (pressed & BTN_JUMP)
+        sound_play(SFX_GROUND);
     if (pressed & BTN_USE)
-        sound_play(SFX_PICKUP);
+        sound_play(SFX_LOSE);
 
     s_prev_buttons = in->buttons;
 }
 
-static void render_frame(void) {
-    static uint16_t column[SCREEN_HEIGHT];
-    uint8_t x, y;
+/*
+ * Draw a single S3L rendered pixel to the screen
+ * TODO: For the real PIC implementation of this it seems far from optimal to
+ * call a function every time a pixel is ready! Rather, turn this into a macro
+ * or inline it somehow to remove the overhead?
+ */
+static void draw_pixel(S3L_PixelInfo *p) {
+    uint8_t r, g, b;
 
-    platform_frame_begin();
-    for (x = 0; x < SCREEN_WIDTH; x++) {
-        // uint8_t shade = (uint8_t)(x & 0x1Fu); /* 5-bit red */
-        for (y = 0; y < SCREEN_HEIGHT; y++) {
-            column[y] = (uint16_t)(0xFF);
-        }
-        platform_draw_column(x, 0, SCREEN_HEIGHT, column);
+    if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
+        p->barycentric[2] != 0)
+        return;
+
+    r = 190;
+    g = 81;
+    b = 195;
+
+    // r = S3L_min(p->triangleIndex, 255);
+    // g = r;
+    // b = r;
+
+    S3L_getIndexedTriangleValues(p->triangleIndex, model.triangles,
+                                 sphere_normals, 3, &n0, &n1, &n2);
+
+    l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) / 2;
+    l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511) / 2;
+    l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511, 511) / 2;
+
+    int16_t l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
+    // int16_t l = S3L_interpolateBarycentric(48, 40, 102, p->barycentric);
+
+    // S3L_Unit fog = 0;
+    // r = S3L_clamp(((S3L_Unit)r * l) - fog, 0, 255);
+    // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
+    // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
+
+    // r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
+    // g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
+    // b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
+
+    int16_t f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
+
+    f = f << 1;
+    //
+    //     r = S3L_clamp(((int16_t)r) + f, 0, 255);
+    //     g = S3L_clamp(((int16_t)g) + f, 0, 255);
+    //     b = S3L_clamp(((int16_t)b) + f, 0, 255);
+
+    r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
+    g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
+    b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
+
+    platform_set_pixel(p->x, p->y, r, g, b);
+}
+
+static void render_frame(void) {
+    // Is a const player, (non-mutable), thanks Rust-isms!
+    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
+    if (p != NULL) {
+        // scene.models[0].transform.rotation.y += 10;
+        // scene.models[0].transform.rotation.x += 4;
+        scene.models[0].transform.translation.y = p->body.position.y;
+        printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d\n",
+               p->body.position.x, p->body.position.y, p->body.position.z,
+               p->body.velocity.x, p->body.velocity.y, p->body.velocity.z);
     }
+
+    S3L_newFrame();
+
+    platform_clear_screen();
+
+    S3L_drawScene(scene);
+
+    //     static uint16_t column[SCREEN_HEIGHT];
+    //     uint8_t x, y;
+    //
+    //     platform_frame_begin();
+    //     for (x = 0; x < SCREEN_WIDTH; x++) {
+    //         // uint8_t shade = (uint8_t)(x & 0x1Fu); /* 5-bit red */
+    //         for (y = 0; y < SCREEN_HEIGHT; y++) {
+    //             column[y] = (uint16_t)(0xFF);
+    //         }
+    //         platform_draw_column(x, 0, SCREEN_HEIGHT, column);
+    //     }
     platform_frame_end();
 }
 
+uint8_t pos = 0;
+
 uint8_t core_frame(void) {
+    /* Setup */
     PlatformInput in;
     uint16_t now = platform_get_ticks();
-    uint16_t elapsed = (uint16_t)(now - s_last_ms);
+    uint16_t elapsed = (uint16_t)(now - s_last_ms); // ms
 
+    /* Timing */
     s_last_ms = now;
-    if (elapsed > STALLOUT)
-        elapsed = STALLOUT;
+    if (elapsed > MAX_FRAME_TIME)
+        elapsed = MAX_FRAME_TIME;
 
-    s_tic_acc += (uint32_t)elapsed * TICRATE;
+    s_tick_accumulator += (uint32_t)elapsed;
+    // printf("elapsed: %d, ", elapsed);
+    // printf("s_tick_acc: %d\n", s_tick_accumulator);
 
+    /* Input */
     platform_get_input(&in);
-    if (in.buttons & BTN_QUIT) return 0;
+    if (in.buttons & BTN_QUIT)
+        return 0;
 
-    while (s_tic_acc >= 100u) {
-        s_tic_acc -= 1000u;
-        game_tic(&in);
+    while (s_tick_accumulator >= DELTA_TIME) {
+        s_tick_accumulator -= DELTA_TIME;
+        game_tick(&in);
     }
+
+    /* Rendering */
     render_frame();
+
+    // now move and rotate the cube a little to see some movement:
+
+    // scene.models[0].transform.translation.x = S3L_sin(++pos * 2 + 1) + 1;
+    // scene.models[0].transform.translation.y = S3L_sin(pos * 2) + 1;
+    // scene.models[0].transform.translation.x = S3L_cos(++pos * 2);
+    // scene.models[0].transform.translation.y = 8 * S3L_sin(pos * 2) + 512;
+    // scene.models[0].transform.translation.z = 2 * S3L_cos(pos * 6);
+    // 2;
+
     return 1; /* continue */
 }

@@ -6,6 +6,13 @@ run:
     cmake --build digital/build -j $(nproc)
     ./digital/build/gfbaf_sdl
 
+# Debugging! Recommended: Zed LLDB debugger
+debug:
+    mkdir -p digital/build
+    cmake -S digital -B digital/build -DCMAKE_BUILD_TYPE=Debug
+    cmake --build digital/build -j $(nproc)
+    ./digital/build/gfbaf_sdl
+
 # test a specific test binary must be added to the CMakeLists.txt file in digital/
 test name:
     mkdir -p digital/build

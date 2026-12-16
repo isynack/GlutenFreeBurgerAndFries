@@ -1,28 +1,29 @@
 #include "platform.h"
 #include "audio.h"
+#include "game_input.h"
 #include <stdint.h>
 #include <sys/types.h>
+
 
 #define TICRATE  35u  /* Game tick rate (Hz) */
 #define STALLOUT 200u /* Skip time after stallout */
 
 static uint16_t s_last_ms;
 static uint32_t s_tic_acc; /* Elapsed MS * tick rate */
-static uint16_t s_prev_buttons;
+static GameInput s_input;
 
 void core_init(void) {
     s_last_ms = platform_get_ticks();
+    game_input_init();
 }
 
 static void game_tic(const PlatformInput *in) {
-    uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
-
-    if (pressed & BTN_FIRE)
+    game_input_update(in, &s_input);
+    if (s_input.pressed & BTN_FIRE)
         sound_play(SFX_PISTOL);
-    if (pressed & BTN_USE)
-        sound_play(SFX_PICKUP);
 
-    s_prev_buttons = in->buttons;
+    if (s_input.pressed & BTN_USE)
+        sound_play(SFX_PICKUP);
 }
 
 static void render_frame(void) {
@@ -54,7 +55,7 @@ uint8_t core_frame(void) {
     platform_get_input(&in);
     if (in.buttons & BTN_QUIT) return 0;
 
-    while (s_tic_acc >= 100u) {
+    while (s_tic_acc >= 1000u) {
         s_tic_acc -= 1000u;
         game_tic(&in);
     }

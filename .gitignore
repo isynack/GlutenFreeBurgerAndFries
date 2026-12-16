@@ -6,3 +6,4 @@ compile_commands.json
 # reference only:
 libs/Adafruit-*
 demo/
+private/

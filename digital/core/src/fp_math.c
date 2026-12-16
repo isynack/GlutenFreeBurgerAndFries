@@ -9,6 +9,8 @@ static const int16_t SIN_Q14[65] = {
     14449, 14635, 14811, 14978, 15137, 15286, 15426, 15557, 15679, 15791, 15893,
     15986, 16069, 16143, 16207, 16261, 16305, 16340, 16364, 16379, 16384};
 
+#define SIN_QUARTER 64u // table entries per quarter turn
+
 static int16_t sin_from_idx(uint8_t idx) {
     // idx is in [0, 255] representing [0, 360) degrees
     uint8_t quadrant = (uint8_t)(idx >> 6);
@@ -26,24 +28,37 @@ static int16_t sin_from_idx(uint8_t idx) {
     }
 }
 
-void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos) {
-    // Normalize theta_fp to [0, DEG_TO_FP(360))
-    uint16_t norm = (uint16_t)fp6_angle_wrap(theta_fp);
-
-    // Map [0, 23040) -> [0, 255]
-    uint8_t idx = (uint8_t)(norm / 90u);
-
-    *out_sin = sin_from_idx(idx);
-    *out_cos = sin_from_idx((uint8_t)(idx + 64u)); // cos(x) = sin(x + 90 deg)
+q14_t fp_sin(angle_t theta) {
+    // Top 8 bits of the angle index the table, no wrap or division needed
+    return sin_from_idx((uint8_t)(theta >> FP_SIN_SHIFT));
 }
 
-Vector2 fp6_rotate_vector_2d(Vector2 v, fp6_t theta) {
+angle_t fp_asin(q14_t s) {
+    bool negative = s < 0;
+    int16_t target = negative ? (int16_t)-s : s;
+    uint8_t low = 0, high = SIN_QUARTER;
+
+    // Binary search for the last table entry at or below target
+    while (low < high) {
+        uint8_t mid = (uint8_t)((low + high + 1u) >> 1);
+        if (SIN_Q14[mid] <= target) {
+            low = mid;
+        } else {
+            high = (uint8_t)(mid - 1u);
+        }
+    }
+
+    angle_t angle = (angle_t)((uint16_t)low << FP_SIN_SHIFT);
+    return negative ? (angle_t)-angle : angle;
+}
+
+Vector2 fp6_rotate_vector_2d(Vector2 v, angle_t theta) {
     if (theta == 0) {
         return v;
     }
 
-    q14_t s, c;
-    fp_sincos(theta, &s, &c);
+    q14_t s = fp_sin(theta);
+    q14_t c = fp_cos(theta);
 
     // Standard 2D rotation matrix (thanks dynamics class)
     // x' = x * cos(theta) - y * sin(theta)

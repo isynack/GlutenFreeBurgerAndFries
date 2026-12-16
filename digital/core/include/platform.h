@@ -10,8 +10,14 @@
 #include <stdint.h>
 
 /* Constants */
-#define SCREEN_WIDTH 480u
-#define SCREEN_HEIGHT 320u
+
+// Larger screen:
+// #define SCREEN_WIDTH 480u
+// #define SCREEN_HEIGHT 320u
+
+// Smaller screen:
+#define SCREEN_WIDTH 160u
+#define SCREEN_HEIGHT 128u
 
 #define AUDIO_SAMPLE_RATE 8000u
 #define AUDIO_CHANNELS 3u
@@ -36,54 +42,109 @@ typedef struct {
 
 /* Functions */
 
-// Bring up display, input, tick timer, and output audio
-void platform_init(void);
+/**
+ * Initialize the display, input, tick timer, and audio output.
+ */
+void init_platform(void);
 
-// Called once before the first column of a frame.
-// PIC: Wait for the previous frame to complete.
-// SDL: Potentially implement slow-mode timing.
+/**
+ * Start a frame!
+ * PIC: Waits for the previous frame to complete.
+ * SDL: Can implement slow-mode timing.
+ */
 void platform_frame_begin(void);
 
+/**
+ * Set one pixel of the frame
+ * @param x Column (0 .. SCREEN_WIDTH - 1)
+ * @param y Row (0 .. SCREEN_HEIGHT - 1)
+ * @param r Red (0-255)
+ * @param g Green (0-255)
+ * @param b Blue (0-255)
+ */
 void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b);
 
-void platform_clear_screen();
+/**
+ * Clear the whole screen
+ */
+void platform_clear_screen(void);
 
-// Called once after the last column of a frame.
-// PIC: Wait for the frame to complete.
-// SDL:
+/**
+ * End a frame.
+ * PIC: Waits for the frame to complete.
+ * SDL: Update and present render texture.
+ */
 void platform_frame_end(void);
 
-// Returns the number of ticks since the platform was initialized. Wrapping every 65.5s
-// Always compare with unsigned subtraction
+/**
+ * Number of ticks since the platform was initialized
+ *
+ * Truncate SDL 64-bits ms to emulate PIC's behavior
+ *
+ * @return Tick count
+ */
 uint16_t platform_get_ticks(void);
 
-// Returns the current input state.
-//   Fills *input with the latest debounced input state.
-// SDL: Also window events and BTN_QUIT
+/**
+ * Get the current input state
+ * SDL: Also handles window events and BTN_QUIT.
+ * @param input Pointer to a PlatformInput to fill with the latest debounced
+ * input state
+ */
 void platform_get_input(PlatformInput *input);
 
-// Start or stop a sound.
-//   Starts sound_id on given chanel from 0..AUDIO_CHANNELS-1
-//   sound_id SOUND_NONE stops the channel
-// The platform blocks its audio interrupt or callback
+/**
+ * Start or stop a sound on a channel. The platform blocks its audio interrupt
+ * or callback while the channel is updated.
+ * @param channel Channel to play on (0 .. AUDIO_CHANNELS - 1)
+ * @param sound_id Sound to play, or SOUND_NONE to stop the channel
+ */
 void platform_play_sound(uint8_t channel, uint8_t sound_id);
 
-// Called once by backend main() after platform_init()
-void core_init(void);
+/**
+ * Initialize the game core.
+ * Called by the platform main() after init_platform().
+ */
+void init_core(void);
 
-// Called once per frame by platform main()
-//   Runs at 35Hz
-// Return 0 for game exit (BTN_QUIT)
+/**
+ * Run one game frame. Called once per frame (35 Hz) by the platform main().
+ * @return 0 to exit the game (BTN_QUIT), non-zero to keep running
+ */
 uint8_t core_frame(void);
 
-// Audio mixer: returns next audio sample to play.
-//   PIC: Called once per 8kHz TMR3 ISR, result written to OC1RS
-//   SDL: Called in loop from audio stream callback to fill buffer
-//   Runs only in an interrupt context
+/**
+ * Mix the next audio sample. Runs only in an interrupt context.
+ * PIC: Called once per 8 kHz Timer3 interrupt, result written to OC1RS.
+ * SDL: Called in a loop from the audio stream callback to fill the buffer.
+ * @return Next audio sample
+ */
 uint8_t core_audio_next_sample(void);
 
-// Set channel state. Call only from inside platform_play_sound()
-//   while ISR or callback is blocked.
+/**
+ * Set the state of an audio channel from inside
+ * platform_play_sound() while the interrupt or callback is blocked.
+ * @param channel Channel to set (0 .. AUDIO_CHANNELS - 1)
+ * @param sound_id Sound to play, SOUND_NONE to stop the channel
+ */
 void core_audio_start(uint8_t channel, uint8_t sound_id);
+
+/*
+ * Convert an 8-bit per channel color to RGB565
+ *
+ * We use rgb565 (5 bits for red, 6 bits for green, and 5 bits for blue) here to
+ * get some savings. Green has an extra bit because the human eye is more
+ * sensitive to chsades of green.
+ *
+ * * @param r Red (0-255)
+ * @param g Green (0-255)
+ * @param b Blue (0-255)
+ * @return RGB565 color
+ */
+static inline uint16_t rgb888_to_rgb_565(uint8_t r, uint8_t g, uint8_t b) {
+    return ((uint16_t)(r & 0xF8) << 8 | // top 5 bits of r -> bits 15..1
+            (uint16_t)(g & 0xFC) << 3 | // top 6 bits of g -> bits 10..5
+            (uint16_t)(b & 0xF8) >> 3); // top 5 bits of b -> bits 4..0
+}
 
 #endif /* PLATFORM_H */

@@ -1,7 +1,7 @@
 #ifndef RENDERER_H
 #define RENDERER_H
 
-#if defined(__clang__) || defined(__GNUC__)
+#if (defined(__clang__) || defined(__GNUC__)) && !defined(__XC16__)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #pragma GCC diagnostic ignored "-Wconversion"
@@ -10,6 +10,14 @@
 
 /*
  * Realtime 3D software rasterization renderer based on https://github.com/viteo/small3dlib
+ *
+ * Local changes from upstream small3dlib:
+ * - S3L_FRACTIONS_PER_UNIT is 512L so constant math is 32-bit when int is
+ *   16-bit (xc16)
+ * - S3L_sin, S3L_cos, S3L_asin and S3L_sqrt use fp_math.h, the sin table
+ *   and S3L_SIN_METHOD are removed
+ * - triangleID shift casts to uint32_t
+ * - diagnostic pragmas are skipped on xc16
  */
 
 
@@ -140,6 +148,7 @@
       of the triangle and at the same time is also not the bottom-most corner.
 */
 
+#include "fp_math.h"
 #include <stdint.h>
 
 #ifdef S3L_RESOLUTION_X
@@ -181,14 +190,6 @@
   #define S3L_USE_WIDER_TYPES 0
 #endif
 
-#ifndef S3L_SIN_METHOD
-  /** Says which method should be used for computing sin/cos functions, possible
-  values: 0 (lookup table, takes more program memory), 1 (Bhaskara's
-  approximation, slower). This may cause the trigonometric functions give
-  slightly different results. */
-  #define S3L_SIN_METHOD 0
-#endif
-
 /** Units of measurement in 3D space. There is S3L_FRACTIONS_PER_UNIT in one
 spatial unit. By dividing the unit into fractions we effectively achieve a
 fixed point arithmetic. The number of fractions is a constant that serves as
@@ -205,7 +206,7 @@ typedef
 /** How many fractions a spatial unit is split into, i.e. this is the fixed
 point scaling. This is NOT SUPPOSED TO BE REDEFINED, so rather don't do it
 (otherwise things may overflow etc.). */
-#define S3L_FRACTIONS_PER_UNIT 512
+#define S3L_FRACTIONS_PER_UNIT 512L
 #define S3L_F S3L_FRACTIONS_PER_UNIT
 
 typedef
@@ -1006,86 +1007,10 @@ static inline int8_t S3L_stencilTest(
 #define S3L_COMPUTE_LERP_DEPTH\
   (S3L_COMPUTE_DEPTH && (S3L_PERSPECTIVE_CORRECTION == 0))
 
-#define S3L_SIN_TABLE_LENGTH 128
+/* Smallest angle step of fp_sin, in S3L angle units (S3L_F per turn) */
+#define S3L_SIN_TABLE_UNIT_STEP (S3L_F / FP_SIN_STEPS)
 
-#if S3L_SIN_METHOD == 0
-static const S3L_Unit S3L_sinTable[S3L_SIN_TABLE_LENGTH] =
-{
-  /* 511 was chosen here as a highest number that doesn't overflow during
-     compilation for S3L_F == 1024 */
-
-  (0*S3L_F)/511, (6*S3L_F)/511,
-  (12*S3L_F)/511, (18*S3L_F)/511,
-  (25*S3L_F)/511, (31*S3L_F)/511,
-  (37*S3L_F)/511, (43*S3L_F)/511,
-  (50*S3L_F)/511, (56*S3L_F)/511,
-  (62*S3L_F)/511, (68*S3L_F)/511,
-  (74*S3L_F)/511, (81*S3L_F)/511,
-  (87*S3L_F)/511, (93*S3L_F)/511,
-  (99*S3L_F)/511, (105*S3L_F)/511,
-  (111*S3L_F)/511, (118*S3L_F)/511,
-  (124*S3L_F)/511, (130*S3L_F)/511,
-  (136*S3L_F)/511, (142*S3L_F)/511,
-  (148*S3L_F)/511, (154*S3L_F)/511,
-  (160*S3L_F)/511, (166*S3L_F)/511,
-  (172*S3L_F)/511, (178*S3L_F)/511,
-  (183*S3L_F)/511, (189*S3L_F)/511,
-  (195*S3L_F)/511, (201*S3L_F)/511,
-  (207*S3L_F)/511, (212*S3L_F)/511,
-  (218*S3L_F)/511, (224*S3L_F)/511,
-  (229*S3L_F)/511, (235*S3L_F)/511,
-  (240*S3L_F)/511, (246*S3L_F)/511,
-  (251*S3L_F)/511, (257*S3L_F)/511,
-  (262*S3L_F)/511, (268*S3L_F)/511,
-  (273*S3L_F)/511, (278*S3L_F)/511,
-  (283*S3L_F)/511, (289*S3L_F)/511,
-  (294*S3L_F)/511, (299*S3L_F)/511,
-  (304*S3L_F)/511, (309*S3L_F)/511,
-  (314*S3L_F)/511, (319*S3L_F)/511,
-  (324*S3L_F)/511, (328*S3L_F)/511,
-  (333*S3L_F)/511, (338*S3L_F)/511,
-  (343*S3L_F)/511, (347*S3L_F)/511,
-  (352*S3L_F)/511, (356*S3L_F)/511,
-  (361*S3L_F)/511, (365*S3L_F)/511,
-  (370*S3L_F)/511, (374*S3L_F)/511,
-  (378*S3L_F)/511, (382*S3L_F)/511,
-  (386*S3L_F)/511, (391*S3L_F)/511,
-  (395*S3L_F)/511, (398*S3L_F)/511,
-  (402*S3L_F)/511, (406*S3L_F)/511,
-  (410*S3L_F)/511, (414*S3L_F)/511,
-  (417*S3L_F)/511, (421*S3L_F)/511,
-  (424*S3L_F)/511, (428*S3L_F)/511,
-  (431*S3L_F)/511, (435*S3L_F)/511,
-  (438*S3L_F)/511, (441*S3L_F)/511,
-  (444*S3L_F)/511, (447*S3L_F)/511,
-  (450*S3L_F)/511, (453*S3L_F)/511,
-  (456*S3L_F)/511, (459*S3L_F)/511,
-  (461*S3L_F)/511, (464*S3L_F)/511,
-  (467*S3L_F)/511, (469*S3L_F)/511,
-  (472*S3L_F)/511, (474*S3L_F)/511,
-  (476*S3L_F)/511, (478*S3L_F)/511,
-  (481*S3L_F)/511, (483*S3L_F)/511,
-  (485*S3L_F)/511, (487*S3L_F)/511,
-  (488*S3L_F)/511, (490*S3L_F)/511,
-  (492*S3L_F)/511, (494*S3L_F)/511,
-  (495*S3L_F)/511, (497*S3L_F)/511,
-  (498*S3L_F)/511, (499*S3L_F)/511,
-  (501*S3L_F)/511, (502*S3L_F)/511,
-  (503*S3L_F)/511, (504*S3L_F)/511,
-  (505*S3L_F)/511, (506*S3L_F)/511,
-  (507*S3L_F)/511, (507*S3L_F)/511,
-  (508*S3L_F)/511, (509*S3L_F)/511,
-  (509*S3L_F)/511, (510*S3L_F)/511,
-  (510*S3L_F)/511, (510*S3L_F)/511,
-  (510*S3L_F)/511, (510*S3L_F)/511
-};
-#endif
-
-#define S3L_SIN_TABLE_UNIT_STEP\
-  (S3L_F / (S3L_SIN_TABLE_LENGTH * 4))
-
-void S3L_vec4Init(S3L_Vec4 *v)
-{
+void S3L_vec4Init(S3L_Vec4 *v) {
   v->x = 0; v->y = 0; v->z = 0; v->w = S3L_F;
 }
 
@@ -1450,112 +1375,21 @@ void S3L_mat4Xmat4(S3L_Mat4 m1, S3L_Mat4 m2)
     }
 }
 
-S3L_Unit S3L_sin(S3L_Unit x)
-{
-#if S3L_SIN_METHOD == 0
-  x = S3L_wrap(x / S3L_SIN_TABLE_UNIT_STEP,S3L_SIN_TABLE_LENGTH * 4);
-  int8_t positive = 1;
+/* S3L angles are S3L_F (512) per turn, binary angles 65536 per turn, so the
+   angle shifts left 7. Q1.14 results shift right 5 to S3L_F = 1.0. */
+#define S3L_ANGLE_SHIFT 7
+#define S3L_Q14_SHIFT (Q14_SHIFT - 9)
 
-  if (x < S3L_SIN_TABLE_LENGTH)
-  {
-  }
-  else if (x < S3L_SIN_TABLE_LENGTH * 2)
-  {
-    x = S3L_SIN_TABLE_LENGTH * 2 - x - 1;
-  }
-  else if (x < S3L_SIN_TABLE_LENGTH * 3)
-  {
-    x = x - S3L_SIN_TABLE_LENGTH * 2;
-    positive = 0;
-  }
-  else
-  {
-    x = S3L_SIN_TABLE_LENGTH - (x - S3L_SIN_TABLE_LENGTH * 3) - 1;
-    positive = 0;
-  }
-
-  return positive ? S3L_sinTable[x] : -1 * S3L_sinTable[x];
-#else
-  int8_t sign = 1;
-
-  if (x < 0) // odd function
-  {
-    x *= -1;
-    sign = -1;
-  }
-
-  x %= S3L_F;
-
-  if (x > S3L_F / 2)
-  {
-    x -= S3L_F / 2;
-    sign *= -1;
-  }
-
-  S3L_Unit tmp = S3L_F - 2 * x;
-
-  #define _PI2 ((S3L_Unit) (9.8696044 * S3L_F))
-  return sign * // Bhaskara's approximation
-    (((32 * x * _PI2) / S3L_F) * tmp) /
-    ((_PI2 * (5 * S3L_F - (8 * x * tmp) /
-      S3L_F)) / S3L_F);
-  #undef _PI2
-#endif
+S3L_Unit S3L_sin(S3L_Unit x) {
+  return fp_sin((angle_t)((uint32_t)x << S3L_ANGLE_SHIFT)) >> S3L_Q14_SHIFT;
 }
 
-S3L_Unit S3L_asin(S3L_Unit x)
-{
-#if S3L_SIN_METHOD == 0
+S3L_Unit S3L_asin(S3L_Unit x) {
   x = S3L_clamp(x,-S3L_F,S3L_F);
 
-  int8_t sign = 1;
+  q14_t s = (q14_t)(x * (1 << S3L_Q14_SHIFT));
 
-  if (x < 0)
-  {
-    sign = -1;
-    x *= -1;
-  }
-
-  int16_t low = 0, high = S3L_SIN_TABLE_LENGTH -1, middle = 0;
-
-  while (low <= high) // binary search
-  {
-    middle = (low + high) / 2;
-
-    S3L_Unit v = S3L_sinTable[middle];
-
-    if (v > x)
-      high = middle - 1;
-    else if (v < x)
-      low = middle + 1;
-    else
-      break;
-  }
-
-  middle *= S3L_SIN_TABLE_UNIT_STEP;
-
-  return sign * middle;
-#else
-  S3L_Unit low = -1 * S3L_F / 4,
-           high = S3L_F / 4,
-           middle;
-
-  while (low <= high) // binary search
-  {
-    middle = (low + high) / 2;
-
-    S3L_Unit v = S3L_sin(middle);
-
-    if (v > x)
-      high = middle - 1;
-    else if (v < x)
-      low = middle + 1;
-    else
-      break;
-  }
-
-  return middle;
-#endif
+  return (int16_t)fp_asin(s) >> S3L_ANGLE_SHIFT;
 }
 
 S3L_Unit S3L_cos(S3L_Unit x)
@@ -1665,29 +1499,10 @@ S3L_Unit S3L_sqrt(S3L_Unit value)
   if (value < 0)
   {
     sign = -1;
-    value *= -1;
+    value = -value;
   }
 
-  uint32_t result = 0;
-  uint32_t a = value;
-  uint32_t b = 1u << 30;
-
-  while (b > a)
-    b >>= 2;
-
-  while (b != 0)
-  {
-    if (a >= result + b)
-    {
-      a -= result + b;
-      result = result +  2 * b;
-    }
-
-    b >>= 2;
-    result >>= 1;
-  }
-
-  return result * sign;
+  return (S3L_Unit)fp_isqrt32((uint32_t)value) * sign;
 }
 
 S3L_Unit S3L_vec3Length(S3L_Vec4 v)
@@ -2071,7 +1886,7 @@ void S3L_drawTriangle(
   S3L_pixelInfoInit(&p);
   p.modelIndex = modelIndex;
   p.triangleIndex = triangleIndex;
-  p.triangleID = (modelIndex << 16) | triangleIndex;
+  p.triangleID = ((uint32_t)modelIndex << 16) | triangleIndex;
 
   S3L_Vec4 *tPointSS, *lPointSS, *rPointSS; /* points in Screen Space (in
                                                S3L_Units, normalized by

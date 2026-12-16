@@ -4,17 +4,17 @@
 #include "fp_math.h"
 #include <stddef.h>
 
-static inline Vector3 world_to_local_xy(Vector3 center, fp6_t roll,
+static inline Vector3 world_to_local_xy(Vector3 center, angle_t roll,
                                         Vector3 pt) {
     if (roll == 0) {
         return pt;
     }
     Vector3 offset = vec3_subtract(pt, center);
-    Vector3 rotated = vec3_rotate_z(offset, (fp6_t)(-roll));
+    Vector3 rotated = vec3_rotate_z(offset, (angle_t)(-roll));
     return vec3_add(center, rotated);
 }
 
-static inline Vector3 local_to_world_xy(Vector3 center, fp6_t roll,
+static inline Vector3 local_to_world_xy(Vector3 center, angle_t roll,
                                         Vector3 local_pt) {
     if (roll == 0) {
         return local_pt;
@@ -227,7 +227,7 @@ static Vector3 closest_point_on_ramp(Vector3 center, fp6_t hw, fp6_t height,
 
 // outer stuff
 
-Vector3 collision_closest_point(const Collider *col, Vector3 pos, fp6_t roll,
+Vector3 collision_closest_point(const Collider *col, Vector3 pos, angle_t roll,
                                 Vector3 pt) {
     switch (col->type) {
     case SPHERE:
@@ -256,7 +256,7 @@ Vector3 collision_closest_point(const Collider *col, Vector3 pos, fp6_t roll,
     }
 }
 
-bool collision_point_in_collider(const Collider *col, Vector3 pos, fp6_t roll,
+bool collision_point_in_collider(const Collider *col, Vector3 pos, angle_t roll,
                                  Vector3 pt) {
     switch (col->type) {
     case SPHERE:
@@ -282,8 +282,8 @@ bool collision_point_in_collider(const Collider *col, Vector3 pos, fp6_t roll,
     }
 }
 
-ContactInfo collision_check(const Collider *a, Vector3 pos_a, fp6_t roll_a,
-                            const Collider *b, Vector3 pos_b, fp6_t roll_b) {
+ContactInfo collision_check(const Collider *a, Vector3 pos_a, angle_t roll_a,
+                            const Collider *b, Vector3 pos_b, angle_t roll_b) {
     ContactInfo res = (ContactInfo){.hit = false,
                                     .delta = (Vector3){.x = 0, .y = 0, .z = 0},
                                     .unknown_delta = false};

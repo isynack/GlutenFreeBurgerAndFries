@@ -6,7 +6,7 @@
 
 #include "platform.h"
 
-#define WINDOW_SCALE 2
+#define WINDOW_SCALE 4
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_renderer;

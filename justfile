@@ -1,8 +1,8 @@
-pic24 := "digital/platform/pic24"
+pic24 := `pwd` + "/digital/platform/pic24"
 ipecmd := "/opt/microchip/mplabx/v6.35/mplab_platform/mplab_ipe/ipecmd.sh"
 
 # Programmer for ipecmd
-tool := "TPSNAP"
+tool := "SNAP"
 
 # Configure, build, and run the SDL3 binary
 run:

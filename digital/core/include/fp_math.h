@@ -13,10 +13,15 @@
 
 #define PX_TO_FP(px) ((int16_t)((px) * FP_SCALE))
 #define FP_TO_PX(fp) ((int16_t)((fp) >> FP_SHIFT))
-#define DEG_TO_FP(deg) ((int16_t)((deg) * FP_SCALE))
-#define FP_TO_DEG(fp) ((int16_t)((fp) >> FP_SHIFT))
 
-#define FP_DEG_360 DEG_TO_FP(360) // 23040
+// Binary angle where 65536 = one full turn.
+// Wraps automatically on overflow!
+#define ANGLE_BITS 16
+#define DEG_TO_ANGLE(deg) ((angle_t)((int32_t)(deg) * 65536L / 360))
+
+// Sine table resolution: steps per full turn (top 8 bits of an angle_t)
+#define FP_SIN_STEPS 256
+#define FP_SIN_SHIFT (ANGLE_BITS - 8)
 
 typedef int16_t fp6_t; // Q10.6 fixed point (64 subpixels = 1 pixel)
 
@@ -24,6 +29,8 @@ typedef int32_t fp6_pro_t; // Q26.6 fixed point (64 subpixels = 1 pixel, 32-bit
                            // intermediate for multiplication)
 
 typedef int16_t q14_t; // Q1.14 fixed point (16384 = 1.0)
+
+typedef uint16_t angle_t; // Binary angle (65536 = 360 degrees)
 
 // 3D vector
 typedef struct {
@@ -72,19 +79,9 @@ static inline fp6_t fp6_clamp(fp6_t val, fp6_t min_v, fp6_t max_v) {
     return fp6_max(min_v, fp6_min(val, max_v));
 }
 
-static inline fp6_t fp6_angle_wrap(fp6_t theta) {
-    fp6_t wrapped = theta % FP_DEG_360;
-    if (wrapped < 0) {
-        wrapped += FP_DEG_360;
-    }
-    return wrapped;
-}
-
-static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
-    if (n <= 0) {
-        return 0;
-    }
-    uint32_t rem = (uint32_t)n;
+// Integer square root, floor(sqrt(n))
+static inline uint16_t fp_isqrt32(uint32_t n) {
+    uint32_t rem = n;
     uint32_t root = 0;
     uint32_t bit = 1uL << 30;
 
@@ -100,12 +97,30 @@ static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
         }
         bit >>= 2;
     }
-    return (fp6_t)root;
+    return (uint16_t)root;
+}
+
+static inline fp6_t fp6_sqrt_pro(fp6_pro_t n) {
+    if (n <= 0) {
+        return 0;
+    }
+    return (fp6_t)fp_isqrt32((uint32_t)n);
 }
 
 static inline fp6_pro_t fp6_abs_pro(fp6_pro_t v) { return (v < 0) ? -v : v; }
 
-void fp_sincos(fp6_t theta_fp, q14_t *out_sin, q14_t *out_cos);
+// TRIGONOMETRY (FP_SIN_STEPS steps per turn)
+
+// Sine of a binary angle in Q1.14
+q14_t fp_sin(angle_t theta);
+
+// Cosine of a binary angle in Q1.14
+static inline q14_t fp_cos(angle_t theta) {
+    return fp_sin((angle_t)(theta + DEG_TO_ANGLE(90)));
+}
+
+// Arcsine of a Q1.14 value, -90 to +90 degrees as a binary angle
+angle_t fp_asin(q14_t s);
 
 // VECTOR MATH
 
@@ -137,7 +152,7 @@ static inline fp6_pro_t vec2_dist_sq(Vector2 delta) {
     return dx * dx + dy * dy;
 }
 
-Vector2 fp6_rotate_vector_2d(Vector2 v, fp6_t theta);
+Vector2 fp6_rotate_vector_2d(Vector2 v, angle_t theta);
 
 static inline Vector2 vec2_clamp(Vector2 val, Vector2 min_v, Vector2 max_v) {
     return (Vector2){
@@ -226,7 +241,7 @@ static inline bool vec3_is_zero(Vector3 vec) {
     return (vec.x == 0 && vec.y == 0 && vec.z == 0);
 }
 
-static inline Vector3 vec3_rotate_z(Vector3 v, fp6_t theta) {
+static inline Vector3 vec3_rotate_z(Vector3 v, angle_t theta) {
     if (theta == 0) {
         return v;
     }

@@ -192,7 +192,7 @@ void physics_apply_player_input(PlayerRef player, Vector3 input) {
 }
 
 bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
-                                int16_t omega) {
+                                angle_t omega) {
     PhysicsObject *obj = physics_get_object_by_ref_mut(ref);
     if (obj == NULL) {
         return false; // Invalid reference or already despawned
@@ -277,11 +277,8 @@ static void integrate_velocities(RigidBody *body) {
     // Integrate positions 1 tick
     body->position = vec3_add(body->position, body->velocity);
 
-    // Integrate roll angle and wrap within [0, 360) in Q10.6
-    body->roll = (int16_t)((body->roll + body->omega) % DEG_TO_FP(360));
-    if (body->roll < 0) {
-        body->roll = (int16_t)(body->roll + DEG_TO_FP(360));
-    }
+    // Integrate roll angle s.th. binary angles wrap on overflow
+    body->roll = (angle_t)(body->roll + body->omega);
 }
 
 // I UNDERSTAND THIS NOW!!!!!
@@ -295,8 +292,7 @@ static void follow_parent(RigidBody *child, const RigidBody *parent) {
 
     child->position = vec3_add(parent->position, new_offset);
 
-    child->roll =
-        fp6_angle_wrap((fp6_t)(parent->roll + child->roll + child->omega));
+    child->roll = (angle_t)(parent->roll + child->roll + child->omega);
 }
 
 static bool object_moves(const ObjectState *state) {

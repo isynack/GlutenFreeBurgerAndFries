@@ -292,15 +292,31 @@ static void lcd_reset(void) {
     delay_ms(RESET_WAKE_MS);
 }
 
+/* Window last sent to the panel, 0xFF = unknown. The panel keeps its column
+   and row range until changed, so an unchanged range is not sent again */
+static uint8_t g_win_x0 = 0xFF, g_win_x1 = 0xFF;
+static uint8_t g_win_y0 = 0xFF, g_win_y1 = 0xFF;
+
 /* Set the drawing window (including corners), start RAM write */
 static void lcd_set_window(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1) {
-    // CASET and RASET each take two 16-bit values, high byte first
-    uint8_t cols[4] = {0, (uint8_t)(x0 + COL_OFF), 0, (uint8_t)(x1 + COL_OFF)};
-    uint8_t rows[4] = {0, (uint8_t)(y0 + ROW_OFF), 0, (uint8_t)(y1 + ROW_OFF)};
-
-    lcd_command(ST_CASET, cols, sizeof(cols));
-    lcd_command(ST_RASET, rows, sizeof(rows));
-    lcd_command(ST_RAMWR, 0, 0);
+    // CASET and RASET each take two 16-bit values where the high byte is first
+    // If the set window range is already set (stored in memory) we do not need
+    // to re-send it.
+    if (x0 != g_win_x0 || x1 != g_win_x1) {
+        uint8_t cols[4] = {0, (uint8_t)(x0 + COL_OFF), 0,
+                           (uint8_t)(x1 + COL_OFF)};
+        lcd_command(ST_CASET, cols, sizeof(cols));
+        g_win_x0 = x0;
+        g_win_x1 = x1;
+    }
+    if (y0 != g_win_y0 || y1 != g_win_y1) {
+        uint8_t rows[4] = {0, (uint8_t)(y0 + ROW_OFF), 0,
+                           (uint8_t)(y1 + ROW_OFF)};
+        lcd_command(ST_RASET, rows, sizeof(rows));
+        g_win_y0 = y0;
+        g_win_y1 = y1;
+    }
+    lcd_command(ST_RAMWR, 0, 0); // RAM pointer back to the window start
 }
 
 /* Public API */

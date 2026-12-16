@@ -15,7 +15,8 @@ if(MSVC)
     target_compile_options(gfbaf_core PRIVATE /W4 /WX)
 else()
     target_compile_options(gfbaf_core PRIVATE
-      -Wall -Wextra -Werror -Wconversion -Wsign-conversion)
+      -Wall -Wextra -Werror -Wconversion -Wsign-conversion -fsanitize=address)
+    add_link_options(-fsanitize=address)
 endif()
 
 # SDL3 platform layer to emulate PIC display, inputs, ticks, and audio

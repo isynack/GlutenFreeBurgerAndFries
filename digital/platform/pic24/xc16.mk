@@ -18,7 +18,8 @@ SRCS := main.c platform.c $(wildcard lib/*.c) $(wildcard lib/*.s) \
 OBJS := $(patsubst %,$(BUILD)/%.o,$(subst ../,,$(SRCS))) # ../ stripped
 
 # Flags
-CFLAGS := -mcpu=$(MCU) -omf=elf -O1 -Wall -msfr-warn=off \
+CFLAGS := -mcpu=$(MCU) -omf=elf -O2 -Wall -msfr-warn=off \
+          -Werror=overflow -Werror=div-by-zero \
           -I$(ROOT)/core/include -I. -MMD -MP \
           -DLCD_ROTATION=1 # landscape, matches SCREEN_WIDTH x SCREEN_HEIGHT
 LDFLAGS := -mcpu=$(MCU) -omf=elf \

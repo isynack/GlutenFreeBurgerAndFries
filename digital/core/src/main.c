@@ -1,6 +1,7 @@
 #include "audio.h"
 #include "collision.h"
 #include "fp_math.h"
+#include "demo_course.h"
 #include "physics.h"
 #include "platform.h"
 #include <stdbool.h>
@@ -57,7 +58,7 @@ static S3L_Unit angle_to_s3l(angle_t a) {
 
 /* Timing */
 
-#define DELTA_TIME 16u      // ms per physics and input step
+#define DELTA_TIME LEVEL_TICK_MS      // ms per physics and input step
 #define MAX_FRAME_TIME 200u // max frame time
 
 #define MODEL_COUNT 1
@@ -67,6 +68,7 @@ static S3L_Unit angle_to_s3l(angle_t a) {
 #define CAMERA_PITCH ((angle_t)(-4096)) // -22.5 deg, looking down
 #define CAMERA_YAW_STEP 128u            // 1/512 turn per tick of stick input
 
+static GameState game;
 static uint16_t s_last_ms;
 static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
@@ -108,77 +110,23 @@ S3L_Vec4 toLight;
 uint16_t l0, l1, l2;
 S3L_Vec4 n0, n1, n2, nt;
 
-// const Object player_obj = {
-//     .state = ACTIVE,
-//     .collider = {.type = SPHERE, .shape.sphere = {256}},
-// };
-//
-// const Object cube_obj = {
-//     .state = ACTIVE,
-//     .collider = {.type = RECTANGLE,
-//                  .shape.rectangle =
-//                      {
-//                          .half_w = 512,
-//                          .half_h = 512,
-//                          .half_d = 512,
-//                      }},
-// };
-//
-// PlayerRef player_ref;
-// PlayerRef cube_ref;
+static const int16_t c_z = -S3L_F;
+static PlayerRef player_ref;
 
-int16_t c_x = 0;
-int16_t c_z = -1 * S3L_F;
-angle_t camera_yaw = 0;
-int16_t up_down = 0;
-
-#if !defined(__XC16__)
-void print_physics_obj(const PhysicsObject *p) {
-    printf("x: %d, y: %d, z: %d, vx: %d, vy: %d, vz: %d, roll: %d, omega: %d\n",
-           p->body.position.x, p->body.position.y, p->body.position.z,
-           p->body.velocity.x, p->body.velocity.y, p->body.velocity.z,
-           p->body.roll, p->body.omega);
+static void start_run(void) {
+    game_reset(&game);
+    if (!demo_start(&player_ref)) {
+        game.phase = GAME_ERROR;
+        return;
+    }
+    physics_set_scroll_speed(game.progress.speed);
 }
-#else
-void print_physics_obj(const PhysicsObject *p) {
-    // TODO: UART
-}
-#endif
 
 void init_core(void) {
-    /* Time */
     s_last_ms = platform_get_ticks();
-
-    //     /* Physics */
-    //     physics_init();
-    //
-    //     /* physics objects */
-    //
-    //     PhysicsObject player_phys = {
-    //         .object = player_obj,
-    //         .body = {.position = {0, 0, 0},
-    //                  .velocity = {0, 0, 0},
-    //                  .roll = 0,
-    //                  .omega = 128, // 1/512 turn per tick
-    //                  .gravity_enabled = true},
-    //     };
-    //     PlayerSpawnResult player_result = physics_spawn_player(&player_phys);
-    //     player_ref = player_result.ref;
-    //
-    //     PhysicsObject cube_phys = {
-    //         .object = cube_obj,
-    //         .body = {.position = {0, -1024, 0},
-    //                  .velocity = {0, 0, 0},
-    //                  .roll = 0,
-    //                  .omega = 0,
-    //                  .gravity_enabled = false},
-    //     };
-    //     ObjectSpawnResult cube_result = physics_spawn_object(&cube_phys);
-    //     cube_ref = cube_result.ref;
-    //
-    //     // Make the world scroll and not the player
-    //     physics_set_scroll_speed(8);
-
+    s_tick_accumulator = 0;
+    s_prev_buttons = 0;
+    start_run();
     /* Camera & rendering */
 
     // teleportPoint.x = 6 * S3L_F;
@@ -219,97 +167,26 @@ void init_core(void) {
 }
 
 static void game_tick(const PlatformInput *in) {
-    /* Physics */
-    // tick_physics();
-
-    // Is a const player, (non-mutable), thanks Rust-isms!
-    // const PhysicsObject p = *physics_get_player_by_ref(player_ref);
-
-    // Death
-    // if (p.body.position.y < -8 * S3L_F) {
-    //     exit(0);
-    // }
-    //
-    //     // Copy physics to rendering
-    //     scene.models[0].transform.translation = vec3_to_s3l(p.body.position);
-    //     scene.models[0].transform.rotation.x = angle_to_s3l(p.body.roll);
-
-    // print_physics_obj(&p);
-
-    //     const PhysicsObject o = *physics_get_object_by_ref(cube_ref);
-    //     scene.models[1].transform.translation.z = o.body.position.z;
-    //     print_physics_obj(&o);
-    //
-    //     bool is_hitting = physics_is_player_hitting(player_ref, cube_ref);
-    //     if (is_hitting) {
-    //         printf("hitting: %d \n", is_hitting);
-    //     }
-
-    /* Input */
     uint16_t pressed = (uint16_t)(in->buttons & ~s_prev_buttons);
-
-    if (pressed & BTN_JUMP)
-        sound_play(SFX_GROUND);
-    if (pressed & BTN_USE)
-        sound_play(SFX_LOSE);
-
-    // TODO: simplistic camera controller does not take into account camera
-    // rotation, so always moves along x, y rails rather than relative to camera
-    if (in->l_stick_x > 600) {
-        // right
-        c_x += 10;
-    } else if (in->l_stick_x < 400) {
-        c_x -= 10;
-    }
-
-    if (in->l_stick_y > 600) {
-        // up
-        c_z += 10;
-    } else if (in->l_stick_y < 400) {
-        c_z -= 10;
-    }
-    //
-    //     if (in->r_stick_x > 600) {
-    //         // right
-    //         camera_yaw -= CAMERA_YAW_STEP;
-    //     } else if (in->r_stick_x < 400) {
-    //         camera_yaw += CAMERA_YAW_STEP;
-    //     }
-
-    // if (in->r_stick_y > 600) {
-    //     // up
-    //     up_down += 10;
-    // } else if (in->r_stick_y < 400) {
-    //     up_down -= 10;
-    // }
-
-    // player input works, collisions get a little funny at the edges
-    // TODO: Really it should be in X to go left/right
-    // if (in->r_stick_y > 600) {
-    //     // fwd
-    //     Vector3 input = {.x = 4, .y = 0, .z = 0};
-    //     physics_apply_player_input(player_ref, input);
-    // } else if (in->r_stick_y < 400) {
-    //     Vector3 input = {.x = -4, .y = 0, .z = 0};
-    //     physics_apply_player_input(player_ref, input);
-    // }
-    //
-    //     scene.camera.transform.rotation.y = angle_to_s3l(camera_yaw);
-    //     scene.camera.transform.translation.y = up_down;
-    //     scene.camera.transform.translation.x = c_x;
-    //     scene.camera.transform.translation.z = c_z;
-    // scene.camera.transform.translation.y = c_y;
-
-    // camera orbit is too hard
-    // S3L_Unit c_sin = S3L_sin(around);
-    // S3L_Unit c_cos = S3L_cos(around);
-    // scene.camera.transform.translation.x = c_sin;
-    // scene.camera.transform.translation.z = -S3L_F + 2 * c_cos;
-    // scene.camera.transform.rotation.y = around;
-
     s_prev_buttons = in->buttons;
+    if (game.phase != GAME_RUNNING) {
+        if (pressed & BTN_USE) start_run();
+        return;
+    }
+    int16_t steering = in->l_stick_x < 384u ? -32 : (in->l_stick_x > 640u ? 32 : 0);
+    if (!demo_prepare(player_ref, steering)) {
+        game.phase = GAME_ERROR;
+        physics_set_scroll_speed(0);
+        return;
+    }
+    tick_physics();
+    switch (game_after_physics(&game, player_ref, PX_TO_FP(16))) {
+    case CUE_COIN: sound_play(SFX_COIN); break;
+    case CUE_LEVEL: sound_play(SFX_LEVEL); break;
+    case CUE_DEATH: sound_play(SFX_LOSE); break;
+    case CUE_NONE: break;
+    }
 }
-
 /*
  * Draw a single S3L rendered pixel to the screen
  * TODO: For the real PIC implementation of this it seems far from optimal to
@@ -427,12 +304,20 @@ static void render_frame(void) {
 
     // scene.models[1].transform.rotation.y += 10;
     // scene.models[1].transform.rotation.x += 4;
+    // Is a const player, (non-mutable), thanks Rust-isms!
+    const PhysicsObject *p = physics_get_player_by_ref(player_ref);
+    if (p != NULL) {
+        // scene.models[0].transform.rotation.y += 10;
+        // scene.models[0].transform.rotation.x += 4;
+        scene.models[0].transform.translation.y = p->body.position.y;
+    }
 
     S3L_newFrame();
 
     platform_clear_screen();
 
     S3L_drawScene(scene);
+    demo_overlay(&game, player_ref);
 
     //     static uint16_t column[SCREEN_HEIGHT];
     //     uint8_t x, y;

@@ -3,11 +3,11 @@
 
 #include "platform.h"
 
-int main(int argc, char *argv[])
-{
-    platform_init(); // Window, renderer, audio stream
-    core_init(); // Game state
-    while (core_frame()); // Tick until quit
+int main(int argc, char *argv[]) {
+    init_platform(); // Window, renderer, audio stream
+    init_core();     // Game state
+    while (core_frame())
+        ; // Tick until quit
 
     SDL_Quit();
     return 0;

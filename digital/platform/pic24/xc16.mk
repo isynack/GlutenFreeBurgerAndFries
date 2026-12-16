@@ -1,0 +1,50 @@
+# PIC24 firmware build without MPLAB X: make -f xc16.mk
+# Links platform/pic24 (main.c, platform.c, lib/) with core/src.
+
+XC16 ?= /opt/microchip/xc16/v2.10/bin
+CC := $(XC16)/xc16-gcc
+B2H := $(XC16)/xc16-bin2hex
+MCU := 24FJ64GA002
+# Linker script from the xc16 support directory
+LINKER_SCRIPT := p$(MCU).gld
+
+ROOT := ../..
+BUILD := build/xc16
+TARGET := $(BUILD)/gfbaf
+
+# Sources
+SRCS := main.c platform.c $(wildcard lib/*.c) $(wildcard lib/*.s) \
+        $(wildcard $(ROOT)/core/src/*.c)
+OBJS := $(patsubst %,$(BUILD)/%.o,$(subst ../,,$(SRCS))) # ../ stripped
+
+# Flags
+CFLAGS := -mcpu=$(MCU) -omf=elf -O1 -Wall -msfr-warn=off \
+          -I$(ROOT)/core/include -I. -MMD -MP \
+          -DLCD_ROTATION=1 # landscape, matches SCREEN_WIDTH x SCREEN_HEIGHT
+LDFLAGS := -mcpu=$(MCU) -omf=elf \
+           -Wl,--script=$(LINKER_SCRIPT),--heap=0,--stack=16,--check-sections,--data-init,--pack-data,--handles,--isr,--report-mem,-Map=$(TARGET).map
+
+# Targets
+all: $(TARGET).hex
+
+$(TARGET).hex: $(TARGET).elf
+	$(B2H) $< -a -omf=elf
+
+$(TARGET).elf: $(OBJS)
+	$(CC) $(LDFLAGS) -o $@ $^
+
+# core/ sources, object path mirrors the source path
+$(BUILD)/%.o: $(ROOT)/%
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+# platform/pic24 sources
+$(BUILD)/%.o: %
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+clean:
+	rm -rf $(BUILD)
+
+-include $(OBJS:.o=.d)
+.PHONY: all clean

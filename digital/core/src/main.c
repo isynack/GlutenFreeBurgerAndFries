@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <sys/types.h>
+// #include <sys/types.h>
 
 /* setup the renderer */
 
@@ -24,11 +24,11 @@
 #define S3L_FLAT 0
 #define S3L_NEAR_CROSS_STRATEGY 0
 #define S3L_PERSPECTIVE_CORRECTION 2
-#define S3L_SORT 0
+#define S3L_SORT 1 // back to front, no z-buffer (8 KB RAM on the PIC)
 #define S3L_STENCIL_BUFFER 0
-#define S3L_Z_BUFFER 1
+#define S3L_Z_BUFFER 0
 
-#define S3L_MAX_TRIANGES_DRAWN 512
+#define S3L_MAX_TRIANGES_DRAWN 64 // sort array, 6 B per triangle
 
 #define S3L_PIXEL_FUNCTION draw_pixel
 
@@ -110,7 +110,7 @@ void print_physics_obj(const PhysicsObject *p) {
            p->body.roll, p->body.omega);
 }
 
-void core_init(void) {
+void init_core(void) {
     /* Time */
     s_last_ms = platform_get_ticks();
 

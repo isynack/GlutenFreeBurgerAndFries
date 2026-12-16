@@ -1,3 +1,9 @@
+pic24 := `pwd` + "/digital/platform/pic24"
+ipecmd := "/opt/microchip/mplabx/v6.35/mplab_platform/mplab_ipe/ipecmd.sh"
+
+# Programmer for ipecmd
+tool := "SNAP"
+
 # Configure, build, and run the SDL3 binary
 run:
     mkdir -p digital/build
@@ -13,7 +19,19 @@ debug:
     cmake --build digital/build -j $(nproc)
     ./digital/build/gfbaf_sdl
 
-# test a specific test binary must be added to the CMakeLists.txt file in digital/
+# Build the PIC24 firmware (core + platform/pic24) with xc16
+pic:
+    make -C {{pic24}} -f xc16.mk
+
+# Remove the PIC24 build output
+pic-clean:
+    make -C {{pic24}} -f xc16.mk clean
+
+# Build, then program the PIC24 and release it from reset
+flash: pic
+    {{ipecmd}} -TP{{tool}} -P24FJ64GA002 -F{{pic24}}/build/xc16/gfbaf.hex -M -OL
+
+# Test a specific test binary must be added to the CMakeLists.txt file in digital/
 test name:
     mkdir -p digital/build
     cmake -S digital -B digital/build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_EXPORT_COMPILE_COMMANDS=ON

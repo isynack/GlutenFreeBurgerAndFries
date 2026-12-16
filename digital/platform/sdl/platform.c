@@ -6,7 +6,7 @@
 
 #include "platform.h"
 
-#define WINDOW_SCALE 2
+#define WINDOW_SCALE 4
 
 static SDL_Window *s_window;
 static SDL_Renderer *s_renderer;
@@ -14,9 +14,7 @@ static SDL_Texture *s_texture;
 static SDL_AudioStream *s_audio;
 static Uint64 s_start_ms;
 
-/**
- * Emulate LCD memory
- */
+// Emulate LCD memory
 static uint16_t pixels[SCREEN_HEIGHT * SCREEN_WIDTH];
 
 static void fail(const char *what) {
@@ -24,12 +22,6 @@ static void fail(const char *what) {
     exit(1);
 }
 
-/**
- * Audio thread SDL callback when audio stream requires more data
- *
- * - PIC: 8kHz TMR3 ISR
- * - SDL: stream lock during execution, used by platform_play_sound
- */
 static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream,
                                    int additional_amount, int total_amount) {
     Uint8 buf[256];
@@ -47,7 +39,7 @@ static void SDLCALL audio_callback(void *userdata, SDL_AudioStream *stream,
     }
 }
 
-void platform_init(void) {
+void init_platform(void) {
     if (!SDL_Init(SDL_INIT_AUDIO | SDL_INIT_VIDEO)) {
         fail("SDL_Init");
     }
@@ -87,26 +79,8 @@ void platform_init(void) {
     s_start_ms = SDL_GetTicks();
 }
 
-/**
- * Nothing to prepare on SDL
- */
 void platform_frame_begin(void) {}
 
-/*
- * Pack 8-bit rgb 0-255 (standard 888 format) into rgb565
- * We use rgb565 (5 bits for red, 6 bits for green, and 5 bits for blue) here to
- * get some savings. Green has an extra bit because the human eye is more
- * sensitive to chsades of green.
- */
-uint16_t rgb888_to_rgb_565(uint8_t r, uint8_t g, uint8_t b) {
-    return ((uint16_t)(r & 0xF8) << 8 | // top 5 bits of r -> bits 15..1
-            (uint16_t)(g & 0xFC) << 3 | // top 6 bits of g -> bits 10..5
-            (uint16_t)(b & 0xF8) >> 3); // top 5 bits of b -> bits 4..0
-}
-
-/*
- * Set a single pixel of the framebuf
- */
 void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
                         uint8_t b) {
     pixels[y * SCREEN_WIDTH + x] = rgb888_to_rgb_565(r, g, b);
@@ -114,9 +88,6 @@ void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
 
 void platform_clear_screen() { memset(pixels, 0, sizeof(pixels)); }
 
-/**
- * Display the frame buffer on the screen
- */
 void platform_frame_end(void) {
     SDL_UpdateTexture(s_texture, NULL, pixels, SCREEN_WIDTH * sizeof(uint16_t));
     SDL_RenderClear(s_renderer);
@@ -124,11 +95,6 @@ void platform_frame_end(void) {
     SDL_RenderPresent(s_renderer);
 }
 
-/**
- * Return number of ticks since the platform was initialized
- *
- * Truncate SDL 64-bits ms to emulate PIC's behavior
- */
 uint16_t platform_get_ticks(void) {
     return (uint16_t)(SDL_GetTicks() - s_start_ms);
 }
@@ -146,12 +112,19 @@ void platform_get_input(PlatformInput *input) {
     }
 
     key = SDL_GetKeyboardState(NULL);
-    input->stick_x = key[SDL_SCANCODE_LEFT]    ? 0u
-                     : key[SDL_SCANCODE_RIGHT] ? STICK_MAX
-                                               : 512u;
-    input->stick_y = key[SDL_SCANCODE_DOWN] ? 0u
-                     : key[SDL_SCANCODE_UP] ? STICK_MAX
-                                            : 512u;
+    input->l_stick_x = key[SDL_SCANCODE_LEFT]    ? 0u
+                       : key[SDL_SCANCODE_RIGHT] ? STICK_MAX
+                                                 : 512u;
+    input->l_stick_y = key[SDL_SCANCODE_DOWN] ? 0u
+                       : key[SDL_SCANCODE_UP] ? STICK_MAX
+                                              : 512u;
+
+    input->r_stick_x = key[SDL_SCANCODE_A]   ? 0u
+                       : key[SDL_SCANCODE_D] ? STICK_MAX
+                                             : 512u;
+    input->r_stick_y = key[SDL_SCANCODE_S]   ? 0u
+                       : key[SDL_SCANCODE_W] ? STICK_MAX
+                                             : 512u;
 
     if (key[SDL_SCANCODE_LCTRL])
         input->buttons |= BTN_JUMP;

@@ -89,7 +89,7 @@ static void test_integration_movement_and_scroll(void) {
         .body = {.position = {0, 0, 0},
                  .velocity = {PX_TO_FP(16), 0, 0},
                  .roll = 0,
-                 .omega = DEG_TO_FP(10),
+                 .omega = DEG_TO_ANGLE(10),
                  .gravity_enabled = true,
                  .drag_enabled = true},
     };
@@ -112,7 +112,7 @@ static void test_integration_movement_and_scroll(void) {
     assert(p_after->body.velocity.y == GRAVITY);
     assert(p_after->body.position.y == GRAVITY);
     // Roll integrated
-    assert(p_after->body.roll == DEG_TO_FP(10));
+    assert(p_after->body.roll == DEG_TO_ANGLE(10));
 
     // STATIC obstacle scrolled toward player along -Z by world.speed
     const PhysicsObject *w_after = physics_get_object_by_ref(wref);
@@ -187,7 +187,7 @@ static void test_integration_rolled_obstacle_and_parenting(void) {
                                 .shape.rectangle = {.half_w = PX_TO_FP(20),
                                                     .half_h = PX_TO_FP(2),
                                                     .half_d = PX_TO_FP(10)}}},
-        .body = {.position = {0, 0, 0}, .roll = DEG_TO_FP(90)},
+        .body = {.position = {0, 0, 0}, .roll = DEG_TO_ANGLE(90)},
     };
     ObjectRef bar_ref = physics_spawn_object(&bar).ref;
 

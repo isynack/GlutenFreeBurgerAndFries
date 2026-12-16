@@ -14,7 +14,7 @@ static void assert_near_i16(int16_t actual, int16_t expected, int16_t tol,
 }
 
 static void test_conversions(void) {
-    printf("Testing PX/DEG conversions...\n");
+    printf("Testing PX/angle conversions...\n");
 
     assert(PX_TO_FP(0) == 0);
     assert(PX_TO_FP(1) == 64);
@@ -26,11 +26,11 @@ static void test_conversions(void) {
     assert(FP_TO_PX(-64) == -1);
     assert(FP_TO_PX(-1) == -1);
 
-    assert(DEG_TO_FP(90) == 5760);
-    assert(DEG_TO_FP(180) == 11520);
-    assert(DEG_TO_FP(270) == 17280);
-    assert(DEG_TO_FP(360) == 23040);
-    assert(FP_TO_DEG(DEG_TO_FP(45)) == 45);
+    assert(DEG_TO_ANGLE(90) == 16384);
+    assert(DEG_TO_ANGLE(180) == 32768);
+    assert(DEG_TO_ANGLE(270) == 49152);
+    assert(DEG_TO_ANGLE(360) == 0);
+    assert(DEG_TO_ANGLE(-90) == DEG_TO_ANGLE(270));
 }
 
 static void test_arithmetic_and_clamping(void) {
@@ -148,42 +148,60 @@ static void test_pro_vectors_and_overflow(void) {
 }
 
 static void test_angle_wrap(void) {
-    printf("Testing angle wrapping...\n");
+    printf("Testing binary angle wrapping...\n");
 
-    assert(fp6_angle_wrap(0) == 0);
-    assert(fp6_angle_wrap(DEG_TO_FP(90)) == DEG_TO_FP(90));
-    assert(fp6_angle_wrap(DEG_TO_FP(360)) == 0);
-    assert(fp6_angle_wrap(DEG_TO_FP(450)) == DEG_TO_FP(90));
-    assert(fp6_angle_wrap(DEG_TO_FP(-90)) == DEG_TO_FP(270));
-    assert(fp6_angle_wrap(DEG_TO_FP(-360)) == 0);
-    assert(fp6_angle_wrap(DEG_TO_FP(-1)) == DEG_TO_FP(359));
+    angle_t a = DEG_TO_ANGLE(270);
+    a = (angle_t)(a + DEG_TO_ANGLE(180));
+    assert(a == DEG_TO_ANGLE(90));
+
+    a = 0;
+    a = (angle_t)(a - DEG_TO_ANGLE(90));
+    assert(a == DEG_TO_ANGLE(270));
+
+    assert(fp_sin(DEG_TO_ANGLE(450)) == fp_sin(DEG_TO_ANGLE(90)));
 }
 
 static void test_sincos(void) {
-    printf("Testing fp_sincos across all 4 quadrants...\n");
+    printf("Testing fp_sin and fp_cos across all 4 quadrants...\n");
 
-    q14_t s, c;
+    assert(fp_sin(0) == 0 && fp_cos(0) == Q14_ONE);
+    assert(fp_sin(DEG_TO_ANGLE(90)) == Q14_ONE &&
+           fp_cos(DEG_TO_ANGLE(90)) == 0);
+    assert(fp_sin(DEG_TO_ANGLE(180)) == 0 &&
+           fp_cos(DEG_TO_ANGLE(180)) == -Q14_ONE);
+    assert(fp_sin(DEG_TO_ANGLE(270)) == -Q14_ONE &&
+           fp_cos(DEG_TO_ANGLE(270)) == 0);
 
-    fp_sincos(0, &s, &c);
-    assert(s == 0 && c == Q14_ONE);
+    assert_near_i16(fp_sin(DEG_TO_ANGLE(45)), 11585, 2, "sin(45)");
+    assert_near_i16(fp_cos(DEG_TO_ANGLE(45)), 11585, 2, "cos(45)");
+    assert_near_i16(fp_sin(DEG_TO_ANGLE(-45)), -11585, 2, "sin(-45)");
+    assert_near_i16(fp_cos(DEG_TO_ANGLE(-45)), 11585, 2, "cos(-45)");
+}
 
-    fp_sincos(DEG_TO_FP(90), &s, &c);
-    assert(s == Q14_ONE && c == 0);
+static void test_asin(void) {
+    printf("Testing fp_asin...\n");
 
-    fp_sincos(DEG_TO_FP(180), &s, &c);
-    assert(s == 0 && c == -Q14_ONE);
+    assert(fp_asin(0) == 0);
+    assert(fp_asin(Q14_ONE) == DEG_TO_ANGLE(90));
+    assert(fp_asin(-Q14_ONE) == DEG_TO_ANGLE(-90));
 
-    fp_sincos(DEG_TO_FP(270), &s, &c);
-    assert(s == -Q14_ONE && c == 0);
+    // Round trip within one table step (360 / 256 deg)
+    int16_t deg;
+    for (deg = -90; deg <= 90; deg += 15) {
+        angle_t a = DEG_TO_ANGLE(deg);
+        angle_t back = fp_asin(fp_sin(a));
+        assert_near_i16((int16_t)back, (int16_t)a, 256, "asin(sin(a))");
+    }
+}
 
-    fp_sincos(DEG_TO_FP(45), &s, &c);
-    assert_near_i16(s, 11585, 2, "sin(45)");
-    assert_near_i16(c, 11585, 2, "cos(45)");
+static void test_isqrt(void) {
+    printf("Testing fp_isqrt32...\n");
 
-    q14_t s_neg, c_neg;
-    fp_sincos(DEG_TO_FP(-45), &s_neg, &c_neg);
-    assert_near_i16(s_neg, -11585, 2, "sin(-45)");
-    assert_near_i16(c_neg, 11585, 2, "cos(-45)");
+    assert(fp_isqrt32(0) == 0);
+    assert(fp_isqrt32(1) == 1);
+    assert(fp_isqrt32(15) == 3);
+    assert(fp_isqrt32(16) == 4);
+    assert(fp_isqrt32(UINT32_MAX) == 65535);
 }
 
 static void test_rotate_vectors(void) {
@@ -194,26 +212,26 @@ static void test_rotate_vectors(void) {
     Vector2 r0 = fp6_rotate_vector_2d(v, 0);
     assert(r0.x == PX_TO_FP(10) && r0.y == 0);
 
-    Vector2 r90 = fp6_rotate_vector_2d(v, DEG_TO_FP(90));
+    Vector2 r90 = fp6_rotate_vector_2d(v, DEG_TO_ANGLE(90));
     assert(r90.x == 0 && r90.y == PX_TO_FP(10));
 
-    Vector2 r180 = fp6_rotate_vector_2d(v, DEG_TO_FP(180));
+    Vector2 r180 = fp6_rotate_vector_2d(v, DEG_TO_ANGLE(180));
     assert(r180.x == PX_TO_FP(-10) && r180.y == 0);
 
-    Vector2 r270 = fp6_rotate_vector_2d(v, DEG_TO_FP(270));
+    Vector2 r270 = fp6_rotate_vector_2d(v, DEG_TO_ANGLE(270));
     assert(r270.x == 0 && r270.y == PX_TO_FP(-10));
 
-    Vector2 r45 = fp6_rotate_vector_2d(v, DEG_TO_FP(45));
+    Vector2 r45 = fp6_rotate_vector_2d(v, DEG_TO_ANGLE(45));
     assert_near_i16(r45.x, 452, 1, "rotate(10,0) 45 deg X");
     assert_near_i16(r45.y, 452, 1, "rotate(10,0) 45 deg Y");
 
     // 3D Z-roll preserves Z coordinate and inverse rotation restores original
     Vector3 v3 = {PX_TO_FP(10), PX_TO_FP(4), PX_TO_FP(77)};
-    Vector3 rz = vec3_rotate_z(v3, DEG_TO_FP(90));
+    Vector3 rz = vec3_rotate_z(v3, DEG_TO_ANGLE(90));
     assert(rz.x == PX_TO_FP(-4) && rz.y == PX_TO_FP(10) &&
            rz.z == PX_TO_FP(77));
 
-    Vector3 rz_back = vec3_rotate_z(rz, DEG_TO_FP(-90));
+    Vector3 rz_back = vec3_rotate_z(rz, DEG_TO_ANGLE(-90));
     assert(rz_back.x == v3.x && rz_back.y == v3.y && rz_back.z == v3.z);
 }
 
@@ -262,6 +280,8 @@ int main(void) {
     test_pro_vectors_and_overflow();
     test_angle_wrap();
     test_sincos();
+    test_asin();
+    test_isqrt();
     test_rotate_vectors();
     test_vec3_dot_and_project();
 

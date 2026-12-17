@@ -6,7 +6,9 @@
  */
 
 #include "platform.h"
+#include "lib/button.h"
 #include "lib/iled.h"
+#include "lib/joystick.h"
 #include "lib/lcd.h"
 #include "xc.h"
 #include <stdbool.h>
@@ -108,6 +110,19 @@ void platform_frame_end(void) { end_run(); }
 
 uint16_t platform_get_ticks(void) { return 0; }
 
-void platform_get_input(PlatformInput *input) {}
+void platform_get_input(PlatformInput *input) {
+
+    input->l_stick_x = joystick_raw_x();
+    input->l_stick_y = joystick_raw_y();
+
+    // There is no right stick
+    // input->r_stick_x = 0;
+    // input->r_stick_y = 0;
+
+    if (button_pressed(BUTTON_B1))
+        input->buttons |= BTN_JUMP;
+    if (button_pressed(BUTTON_B2))
+        input->buttons |= BTN_USE;
+}
 
 void platform_play_sound(uint8_t channel, uint8_t sound_id) {}

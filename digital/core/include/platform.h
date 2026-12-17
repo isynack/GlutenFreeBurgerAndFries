@@ -27,7 +27,7 @@
 // Platform is responsible for debouncing
 #define BTN_JUMP (1u << 0)
 #define BTN_USE (1u << 1)
-#define BTN_STRAFE (1u << 2)
+#define BTN_STRAFE (1u << 2) // unused on-hardware
 #define BTN_QUIT (1u << 15) // PC only for window close
 
 /* Data types */
@@ -36,6 +36,7 @@ typedef struct {
     uint16_t buttons;
     uint16_t l_stick_x;
     uint16_t l_stick_y;
+    /* does not exist on-hardware */
     uint16_t r_stick_x;
     uint16_t r_stick_y;
 } PlatformInput;

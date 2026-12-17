@@ -2,6 +2,7 @@
 #include <SDL3/SDL_audio.h>
 #include <SDL3/SDL_oldnames.h>
 #include <SDL3/SDL_scancode.h>
+#include <stdio.h>
 #include <stdlib.h>
 
 #include "platform.h"
@@ -81,14 +82,31 @@ void init_platform(void) {
 
 void platform_frame_begin(void) {}
 
+uint32_t pixels_sent = 0;
+
 void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
                         uint8_t b) {
     pixels[y * SCREEN_WIDTH + x] = rgb888_to_rgb_565(r, g, b);
+    pixels_sent++;
 }
 
 void platform_clear_screen() { memset(pixels, 0, sizeof(pixels)); }
 
+uint8_t frame_count = 0;
+
 void platform_frame_end(void) {
+    /* Update debugging */
+    // TODO: Use compiler flag
+    frame_count++;
+
+    if (frame_count >= 60) {
+        frame_count = 0;
+
+        printf("Sent avg. %d pixels in 60 frames\n", pixels_sent / 60);
+        pixels_sent = 0;
+    }
+
+    /* Update rendering */
     SDL_UpdateTexture(s_texture, NULL, pixels, SCREEN_WIDTH * sizeof(uint16_t));
     SDL_RenderClear(s_renderer);
     SDL_RenderTexture(s_renderer, s_texture, NULL, NULL);
@@ -141,3 +159,5 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id) {
     core_audio_start(channel, sound_id);
     SDL_UnlockAudioStream(s_audio);
 }
+
+void platform_puts(const char *s) { puts(s); }

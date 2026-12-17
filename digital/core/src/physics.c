@@ -257,7 +257,7 @@ int16_t physics_get_scroll_speed(void) { return world.speed; }
 
 static void integrate_velocities(RigidBody *body) {
     if (body->gravity_enabled) {
-        body->velocity.y = (int16_t)(body->velocity.y - GRAVITY);
+        body->velocity.y = (int16_t)(body->velocity.y + GRAVITY);
         if (body->velocity.y > MAX_VELOCITY) {
             body->velocity.y = MAX_VELOCITY;
         }
@@ -292,7 +292,9 @@ static void follow_parent(RigidBody *child, const RigidBody *parent) {
 
     child->position = vec3_add(parent->position, new_offset);
 
-    child->roll = (angle_t)(parent->roll + child->roll + child->omega);
+    child->parented.local_roll =
+        (angle_t)(child->parented.local_roll + child->omega);
+    child->roll = (angle_t)(parent->roll + child->parented.local_roll);
 }
 
 static bool object_moves(const ObjectState *state) {

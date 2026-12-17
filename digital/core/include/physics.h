@@ -68,6 +68,7 @@ typedef struct {
     ObjectRef parent; // Reference to parent object, if any (for hierarchical
                       // movement)
     Vector3 local_offset; // Local offset from parent object, if any
+    angle_t local_roll;
 } ParentedObject;
 
 typedef struct {

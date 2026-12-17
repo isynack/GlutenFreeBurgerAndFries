@@ -10,6 +10,7 @@
 #include "lib/iled.h"
 #include "lib/joystick.h"
 #include "lib/lcd.h"
+#include "lib/uart.h"
 #include "xc.h"
 #include <stdbool.h>
 #include <stdint.h>
@@ -126,3 +127,5 @@ void platform_get_input(PlatformInput *input) {
 }
 
 void platform_play_sound(uint8_t channel, uint8_t sound_id) {}
+
+void platform_puts(const char *s) { uart_puts(s); }

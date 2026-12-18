@@ -7,11 +7,8 @@
 #define BACKDROP_H
 #include <stdint.h>
 
-/* First screen row below the horizon (the camera pitch puts it here) */
-#define BACKDROP_HORIZON 23
-
 /*
- * Fill a whole row (the road is drawn over it).
+ * Fill a whole row (the models are drawn over it).
  *
  * @param line Row of SCREEN_WIDTH RGB565 pixels
  * @param dist Rows between this row's floor (or mirrored ceiling) row and

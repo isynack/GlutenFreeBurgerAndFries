@@ -40,7 +40,7 @@ flowchart LR
 ## Scrolling
 
 - The ball stays at z=0. Every non-inactive object gets `z -= world.speed` each tick, so the course moves toward the camera.
-- `demo_prepare` gives the runway a +speed z velocity, which cancels the scroll and pins it in place.
+- The course also rises along a hill: coins are given `vy = -(speed >> 4)`. Platform data follows the same numbers (see [course-generation.md](course-generation.md)).
 - `physics_set_scroll_speed` is driven by `game_physics` (0 when not running).
 
 ## Tick
@@ -56,9 +56,8 @@ flowchart LR
 | Object | State | Collider | `kind` |
 |---|---|---|---|
 | Ball | ACTIVE, gravity | sphere r=3 | n/a |
-| Runway | ACTIVE | box 24×3×40 half-extents at y=6 | TERRAIN |
 | Coin | GHOST | sphere r=3 | PICKUP |
-| Barrier | GHOST | sphere r=3 | BARRIER |
 
-- Pickups and barriers are GHOSTs. They never push the ball, they only show up in the hit list.
-- The ball rests at y≈0 on the runway. Past the runway's edges (±24 px in x) it falls, and `y ≥ 16px` triggers `GAME_FALL`.
+- Platforms and ramps are **not** physics objects. The ball is held on them from `demo_prepare()` by setting its velocity, because the engine's sphere contact test isn't reliable enough for that. See [collision.md](collision.md#known-limits).
+- Coins are GHOSTs. They never push the ball, they only show up in the hit list.
+- The ball rests at y≈0 and creeps up with the pad it's on. Past the edge of a pad it falls, and `y ≥ 16px` triggers `GAME_FALL`.

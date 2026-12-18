@@ -10,14 +10,15 @@ sequenceDiagram
     participant GP as game_physics
     participant GL as game_logic
     participant PL as platform
-    M->>M: stick x → steering (deadband 448..576, >>4, negated)
+    M->>M: stick x → steering (deadzone ±16 around 512, >>4, negated)
     M->>DC: demo_prepare(player, steering)
-    DC->>PH: set player vel.x, runway vel.z = scroll
-    DC->>PH: despawn coins behind z < -10px
-    DC->>PH: if row[0] barrier passed → despawn row, spawn_row()
+    DC->>DC: plan / retire pads, put out coins
+    DC->>PH: coin velocity = rise; retire missed coins
+    DC->>DC: advance pad data (z -= speed, y -= rise)
+    DC->>PH: ball velocity: x = steering, z restored, y held to pad/ramp surface
     M->>M: distance_fp += speed
     M->>PH: tick_physics()
-    M->>GP: game_after_physics_with_events(floor_limit = 16px)
+    M->>GP: game_after_physics_with_events(floor_limit = 16px, coin, barrier = DEBUG or demo_crashed)
     GP->>PH: get_player_hits
     GP->>GP: barrier hit? fell (y ≥ 16px)? else despawn PICKUP hits
     GP->>GL: game_step(pickups, barrier, fell)
@@ -28,8 +29,10 @@ sequenceDiagram
     Note over M,PL: CUE_DEATH also calls platform_music(false)
 ```
 
-- Order matters. Physics runs first, and course objects are only recycled in the next tick's `demo_prepare`.
+- Order matters. Pad data and the ball's velocity are set before physics so the ball ends the tick on the surface. See [course-generation.md](course-generation.md).
+- Physics only integrates the ball (gravity + the velocity set above) and moves coins. It doesn't collide the ball with platforms, only with coins.
+- Death by crash (`demo_crashed`) is passed in as the `barrier` flag, so it ends as `GAME_BARRIER`. Death by falling is `y >= 16 px`.
 - Barrier overlap is checked before pickups, so death wins over a coin in the same tick.
 - Any invalid player ref or failed spawn sets `GAME_ERROR` and the scroll speed to 0.
-- Steering: stick x is 0..1023 with a deadband of 448..576. Outside it, `(x - edge) >> 4` is negated and used as the ball's x velocity.
+- Steering: stick x is 0..1023 with a deadzone of 496..528. Outside it, `(x - edge) >> 4` is negated and used as the ball's x velocity (about ±30 fp/tick at full stick).
 - `DEMO_LEVEL` forces a level-up (`ticks = LEVEL_TICKS - 1`). `DEMO_COIN` and `DEMO_DEATH` inject a pickup or a barrier hit.

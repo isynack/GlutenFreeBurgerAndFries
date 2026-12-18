@@ -28,20 +28,37 @@ static ObjectRef contact(bool hazard) {
     return physics_spawn_object(&o).ref;
 }
 
-/* Follow the nearest pickup using the joystick's available steering speed. */
+/* Follow the nearest pickup on the current platform, then run for the next
+ * platform once the ramp starts, at the joystick's available steering speed. */
 static int16_t follow_trail(void) {
     const PhysicsObject *ball = physics_get_player_by_ref(player);
-    const PhysicsObject *next = NULL;
-    for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
-        const PhysicsObject *o = physics_get_object_by_idx(i);
-        if (!o || o->object.kind != PICKUP || o->body.position.z < 0)
-            continue;
-        if (!next || o->body.position.z < next->body.position.z)
-            next = o;
-    }
-    if (!next)
+    CoursePad pads[4];
+    uint8_t n = demo_course_pads(pads, 4, -PX_TO_FP(60));
+    uint8_t cur = 0;
+    while (cur < n && pads[cur].center.z + pads[cur].half_d <= 0)
+        ++cur;
+    if (cur == n)
         return 0;
-    int dx = next->body.position.x - ball->body.position.x;
+    int target = pads[cur].ramp_base.x;
+    if (ball->body.position.z >= pads[cur].ramp_base.z - pads[cur].ramp_half_d) {
+        if (cur + 1 < n)
+            target = pads[cur + 1].ramp_base.x;
+    } else {
+        const PhysicsObject *next = NULL;
+        for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
+            const PhysicsObject *o = physics_get_object_by_idx(i);
+            if (!o || o->object.kind != PICKUP || o->body.position.z < 0)
+                continue;
+            if (!next || o->body.position.z < next->body.position.z)
+                next = o;
+        }
+        if (next) {
+            int lo = target - PX_TO_FP(10), hi = target + PX_TO_FP(10);
+            target = next->body.position.x;
+            target = target < lo ? lo : target > hi ? hi : target;
+        }
+    }
+    int dx = target - ball->body.position.x;
     return dx > 27 ? 27 : dx < -27 ? -27 : (int16_t)dx;
 }
 
@@ -66,6 +83,8 @@ int main(void) {
     assert(game_step(&g, 1, true, false) == CUE_NONE && g.coins == final_score);
 
     reset();
+    /* Only the two pickups below: the course's own coins would count too */
+    physics_despawn_all_objects();
     ObjectRef a = contact(false), b = contact(false);
     g.progress.ticks = LEVEL_TICKS - 1;
     assert(advance(0) == CUE_LEVEL && g.coins == 2);

@@ -38,11 +38,13 @@
 
 #define DELTA_TIME LEVEL_TICK_MS
 #define MAX_FRAME_TIME 200u
-#define PITCH 32
-#define FOCAL 100
-#define CAMERA_HEIGHT 19
-#define CAMERA_BACK 22
-#define ROAD_HALF 24
+/* The camera looks along the hill from behind and above the ball */
+#define PITCH 14
+#define FOCAL 170
+#define CAMERA_UP 26   // camera height above the ball's centre, in px
+#define CAMERA_HEIGHT (CAMERA_UP + 3) // ... above the platform tops
+#define CAMERA_BACK 56
+#define CLIP_BEHIND 40 // platforms are cut this far behind the ball, off screen
 
 #define DEADZONE_RANGE 16
 #define DEADZONE_MIN (512 - DEADZONE_RANGE)
@@ -58,21 +60,39 @@ static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
 
 /* Positions use the same 64 units per world pixel as the physics engine.
- * Each active barrier needs its own transform, sharing one box mesh. */
-enum { BALL, COIN, BARRIER_MODEL = COIN + 6, MODEL_COUNT = BARRIER_MODEL + 2 };
+ * Platforms and ramps are unit meshes stretched by each model's scale. */
+#define PAD_VIS 4
+#define COIN_VIS 6
+enum {
+    BALL,
+    COIN,
+    SLAB = COIN + COIN_VIS,
+    WEDGE = SLAB + PAD_VIS,
+    MODEL_COUNT = WEDGE + PAD_VIS
+};
 static S3L_Scene scene;
 static S3L_Model3D models[MODEL_COUNT];
 static const S3L_Unit ball_vertices[] = {ICOSPHERE_VERTICES(384L)};
 static const S3L_Index ball_faces[] = {ICOSPHERE_TRIANGLES};
-static const S3L_Unit box_vertices[] = {S3L_CUBE_VERTICES(384L)};
-static const S3L_Index box_faces[] = {S3L_CUBE_TRIANGLES};
-/* Six triangles per coin keep the full trail within the PIC row rasterizer's
- * 64 triangle budget. A gentle yaw keeps the gold faces readable. */
+/* Cube of half size S3L_F. Its triangles: 0-1 near, 2-3 right, 6-7 left,
+ * 8-9 top (the far one, 4-5, faces away from the camera). */
+static const S3L_Unit slab_vertices[] = {S3L_CUBE_VERTICES(2 * S3L_F)};
+static const S3L_Index slab_faces[] = {S3L_CUBE_TRIANGLES};
+/* The same cube with its near top edge dropped to the base: a ramp that
+ * climbs along +z, from y = 0 to y = S3L_F. */
+#define WF S3L_F
+static const S3L_Unit wedge_vertices[] = {
+    WF, 0, -WF, -WF, 0, -WF, WF, 0, -WF, -WF, 0, -WF,
+    WF, 0, WF,  -WF, 0, WF,  WF, WF, WF, -WF, WF, WF};
+/* right, left, slope x2, back x2 */
+static const S3L_Index wedge_faces[] = {2, 4, 6, 1, 7, 5, 6, 3, 2, 7, 3, 6, 4, 5, 6, 7, 6, 5};
+/* Four triangles per coin keep the full trail within the PIC row rasterizer's
+ * 64 triangle budget next to the ball and platforms. A gentle yaw keeps the
+ * gold faces readable. */
 static const S3L_Unit coin_vertices[] = {
-    192,  0, 0, 136,  136,  0, 0, 192,  0, -136, 136,  0,
-    -192, 0, 0, -136, -136, 0, 0, -192, 0, 136,  -136, 0};
-static const S3L_Index coin_faces[] = {0, 1, 2, 0, 2, 3, 0, 3, 4,
-                                       0, 4, 5, 0, 5, 6, 0, 6, 7};
+    192,  0, 0, 96,  166, 0, -96, 166, 0,
+    -192, 0, 0, -96, -166, 0, 96, -166, 0};
+static const S3L_Index coin_faces[] = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5};
 static uint16_t distance_fp;
 static PlayerRef player_ref;
 
@@ -93,15 +113,17 @@ void init_core(void) {
     s_prev_buttons = 0;
     start_run();
     S3L_model3DInit(ball_vertices, 12, ball_faces, 20, &models[BALL]);
-    for (unsigned i = COIN; i < BARRIER_MODEL; ++i) {
-        S3L_model3DInit(coin_vertices, 8, coin_faces, 6, &models[i]);
+    for (unsigned i = COIN; i < SLAB; ++i) {
+        S3L_model3DInit(coin_vertices, 6, coin_faces, 4, &models[i]);
         models[i].config.backfaceCulling = 0;
     }
-    for (unsigned i = BARRIER_MODEL; i < MODEL_COUNT; ++i)
-        S3L_model3DInit(box_vertices, 8, box_faces, 12, &models[i]);
+    for (unsigned i = SLAB; i < WEDGE; ++i)
+        S3L_model3DInit(slab_vertices, 8, slab_faces, 12, &models[i]);
+    for (unsigned i = WEDGE; i < MODEL_COUNT; ++i)
+        S3L_model3DInit(wedge_vertices, 8, wedge_faces, 6, &models[i]);
     S3L_sceneInit(models, MODEL_COUNT, &scene);
     scene.camera.focalLength = FOCAL * S3L_F / (SCREEN_WIDTH / 2);
-    scene.camera.transform.translation.y = PX_TO_FP(CAMERA_HEIGHT - 3);
+    scene.camera.transform.translation.y = PX_TO_FP(CAMERA_UP);
     scene.camera.transform.translation.z = -PX_TO_FP(CAMERA_BACK);
     scene.camera.transform.rotation.x = -PITCH;
 }
@@ -134,9 +156,11 @@ static void game_tick(const PlatformInput *in) {
     tick_physics();
     if (actions & DEMO_LEVEL)
         game.progress.ticks = LEVEL_TICKS - 1u;
+    /* Running into the front of a platform is the one way to die besides
+     * falling: the ball gets shoved back off z = 0. */
     GameCue cue = game_after_physics_with_events(
         &game, player_ref, PX_TO_FP(16), (actions & DEMO_COIN) != 0,
-        (actions & DEMO_DEATH) != 0);
+        (actions & DEMO_DEATH) != 0 || demo_crashed(player_ref));
     if (cue != CUE_NONE)
         platform_play_cue(cue);
     if (cue == CUE_DEATH)
@@ -155,17 +179,20 @@ static uint16_t shade(S3L_Index model, S3L_Index tri) {
             return rgb(222, 255, 255);
         return rgb(30, (uint8_t)(80 + facet * 36), 250);
     }
-    if (model < BARRIER_MODEL) {
+    if (model < SLAB) {
         if (tri < 2)
             return rgb(255, 246, 144);
         return tri >= 4 ? rgb(245, 145, 12) : rgb(255, 208, 32);
     }
-    unsigned face = tri / 2u;
-    if (face == 4)
-        return rgb(255, 138, 105);
-    if (face == 0)
-        return rgb(255, 49, 74);
-    return rgb(153, 26, 64);
+    if (model < WEDGE) {
+        switch (tri / 2u) {
+        case 4: return rgb(70, 235, 200);  // top
+        case 0: return rgb(30, 130, 150);  // near end
+        default: return rgb(24, 84, 122);  // sides
+        }
+    }
+    /* slope is lit, sides are not */
+    return tri >= 2 && tri < 4 ? rgb(255, 84, 160) : rgb(176, 40, 110);
 }
 
 /* S3L depth to the raster's 16 bits, far depths saturate */
@@ -195,49 +222,30 @@ static inline void emit_triangle(S3L_Vec4 p0, S3L_Vec4 p1, S3L_Vec4 p2,
  */
 static void draw_pixel(S3L_PixelInfo *p) { (void)p; }
 
-/* Ball for the road shadow, set by render_frame() */
-static const PhysicsObject *s_road_ball;
-
 /* Floor depth (world pixels * FP_SCALE) under screen offset dy from center,
  * where ray = sn * FOCAL + cs * dy > 0 */
 static int32_t floor_z(int32_t sn, int32_t cs, int dy, int32_t ray) {
     return CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
 }
 
-/* Raster background: intersect screen row y with the floor plane using the
- * scene camera. The models are rasterized over the road. The static grid
- * behind it is the floor's grid, mirrored about the horizon for the ceiling. */
+/* Raster background: the static neon grid. It is a floor plane as seen by the
+ * scene camera, mirrored about the horizon for the ceiling. The models are
+ * rasterized over it. */
 #define GRID 16 // world pixels between grid lines
-static void road_row(uint8_t y, uint16_t *line) {
-    const PhysicsObject *ball = s_road_ball;
+static void grid_row(uint8_t y, uint16_t *line) {
     const int32_t sn = S3L_sin(PITCH), cs = S3L_cos(PITCH);
-    const int center = (int)SCREEN_WIDTH / 2;
-    int dy = (int)y - (int)SCREEN_HEIGHT / 2;
-    int32_t ray = sn * FOCAL + cs * dy;
-    int width = 0, stripe = 0, shadow = -200;
-    int32_t z = 0;
-    if (ray > 0) {
-        width = (int)(ROAD_HALF * ray / (CAMERA_HEIGHT * S3L_F));
-        z = floor_z(sn, cs, dy, ray);
-        if (width > 0) {
-            if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
-                shadow = center + (int)((int32_t)ball->body.position.x * width /
-                                        (ROAD_HALF * FP_SCALE));
-            stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
-        }
-    }
-
+    /* Row where the camera pitch puts the horizon */
+    const int horizon = (int)SCREEN_HEIGHT / 2 - (int)(FOCAL * sn / cs);
     /* Grid row: the floor row itself, or its mirror above the horizon. A
      * horizontal line crosses a row when the floor depth passes a multiple
      * of GRID since the row above, so the horizon fills in. */
-    int gy = y < BACKDROP_HORIZON ? 2 * BACKDROP_HORIZON - y : y;
+    int gy = (int)y < horizon ? 2 * horizon - (int)y : (int)y;
     int gdy = gy - (int)SCREEN_HEIGHT / 2;
     int32_t gray = sn * FOCAL + cs * gdy, gabove = gray - cs;
-    uint8_t hline = gy == BACKDROP_HORIZON;
+    uint8_t hline = gy == horizon;
     uint16_t spacing = 0;
     if (gray > 0) {
-        spacing =
-            (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
+        spacing = (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
         if (gabove > 0) {
             int32_t z0 = floor_z(sn, cs, gdy, gray);
             int32_t z1 = floor_z(sn, cs, gdy - 1, gabove);
@@ -248,25 +256,7 @@ static void road_row(uint8_t y, uint16_t *line) {
                 hline = z0 / (GRID * FP_SCALE) != z1 / (GRID * FP_SCALE);
         }
     }
-    backdrop_row(line, (uint8_t)(gy - BACKDROP_HORIZON), hline, spacing);
-    int edge = width / 14 + 1;
-    for (int x = center - width + 1; x < center + width; ++x) {
-        if (x < 0 || x >= (int)SCREEN_WIDTH)
-            continue;
-        int dx = abs(x - center);
-        if (abs(x - shadow) <= width / 8) {
-            line[x] = rgb(16, 22, 48);
-        } else if (dx >= width - edge) {
-            if (stripe < 8)
-                line[x] = rgb(255, 85, 137);
-            else
-                line[x] = rgb(255, 197, 148);
-        } else if (stripe == 0 || dx == width / 2) {
-            line[x] = rgb(68, 104, 152);
-        } else {
-            line[x] = rgb(36, 49, 85);
-        }
-    }
+    backdrop_row(line, (uint8_t)(gy - horizon), hline, spacing);
 }
 
 /* Raster overlay: HUD over the models */
@@ -286,12 +276,21 @@ static void overlay_row(uint8_t y, uint16_t *line) {
     }
 }
 
-static void place(unsigned index, const PhysicsObject *obj) {
-    Vector3 v = obj->body.position;
+static void place(unsigned index, Vector3 v) {
     models[index].config.visible = 1;
     models[index].transform.translation.x = v.x;
     models[index].transform.translation.y = -(int32_t)v.y;
     models[index].transform.translation.z = v.z;
+}
+
+/* Physics roll is a binary angle about z with y down. S3L wants 512 to the turn. */
+static S3L_Unit roll_to_s3l(angle_t roll) { return (S3L_Unit)(((int32_t)(int16_t)roll + 64) >> 7); }
+
+static void stretch(unsigned index, angle_t roll, int32_t sx, int32_t sy, int32_t sz) {
+    models[index].transform.rotation.z = roll_to_s3l(roll);
+    models[index].transform.scale.x = sx;
+    models[index].transform.scale.y = sy;
+    models[index].transform.scale.z = sz;
 }
 
 static void render_frame(void) {
@@ -299,31 +298,37 @@ static void render_frame(void) {
     for (unsigned i = 0; i < MODEL_COUNT; ++i)
         models[i].config.visible = 0;
     if (ball) {
-        place(BALL, ball);
+        place(BALL, ball->body.position);
         models[BALL].transform.rotation.x = (distance_fp * 512L / 1206) % S3L_F;
         models[BALL].transform.rotation.z = -ball->body.position.x / 2;
     }
-    unsigned coin = COIN, barrier = BARRIER_MODEL;
+    CoursePad pads[PAD_VIS];
+    uint8_t npads = demo_course_pads(pads, PAD_VIS, -PX_TO_FP(CLIP_BEHIND));
+    for (uint8_t i = 0; i < npads; ++i) {
+        place(SLAB + i, pads[i].center);
+        stretch(SLAB + i, pads[i].roll, pads[i].half_w, pads[i].half_h, pads[i].half_d);
+        if (pads[i].ramp) {
+            place(WEDGE + i, pads[i].ramp_base);
+            stretch(WEDGE + i, pads[i].roll, pads[i].half_w, pads[i].ramp_h,
+                    pads[i].ramp_half_d);
+        }
+    }
+    unsigned coin = COIN;
     for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
         const PhysicsObject *obj = physics_get_object_by_idx(i);
-        if (!obj)
-            continue;
-        if (obj->object.kind == PICKUP && coin < BARRIER_MODEL) {
-            place(coin, obj);
+        if (obj && obj->object.kind == PICKUP && coin < SLAB) {
+            place(coin, obj->body.position);
             models[coin].transform.rotation.y =
                 S3L_sin(obj->body.position.z / 8) / 10;
             ++coin;
         }
-        if (obj->object.kind == BARRIER && barrier < MODEL_COUNT)
-            place(barrier++, obj);
     }
     S3L_newFrame();
 
     platform_frame_begin();
     raster_begin();
     S3L_drawScene(scene);
-    s_road_ball = ball;
-    raster_end(road_row, overlay_row);
+    raster_end(grid_row, overlay_row);
     platform_frame_end();
 }
 

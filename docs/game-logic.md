@@ -7,7 +7,7 @@ stateDiagram-v2
     [*] --> RUNNING: game_reset
     RUNNING --> PAUSED: BTN_PAUSE
     PAUSED --> RUNNING: BTN_PAUSE
-    RUNNING --> BARRIER: barrier hit
+    RUNNING --> BARRIER: hit a platform's front (or a BARRIER pickup)
     RUNNING --> FALL: y ≥ 16px
     RUNNING --> ERROR: bad player ref / spawn fail
     BARRIER --> RUNNING: BTN_USE (start_run)
@@ -23,7 +23,7 @@ Returns at most one `GameCue` per tick.
 
 | Thing | Behavior |
 |---|---|
-| Death | phase → `GAME_BARRIER` or `GAME_FALL`, clears pending coins, returns `CUE_DEATH` |
+| Death | phase → `GAME_BARRIER` (crash into a platform) or `GAME_FALL`, clears pending coins, returns `CUE_DEATH` |
 | Coins | `coins` saturates at `UINT32_MAX` |
 | Coin sfx | `pending_coins` is capped at 8. One `CUE_COIN` plays per 8 quiet ticks (`COIN_TICKS`), so a pickup burst becomes a stream of blips |
 | Level up | `level_tick`: every `LEVEL_TICKS` (20000/16 = 1250 ticks), `level++` and `speed += 8` (64 → 192 cap) |
@@ -35,7 +35,7 @@ Returns at most one `GameCue` per tick.
 
 1. Not `RUNNING` → return `CUE_NONE`. Missing player → `GAME_ERROR`, scroll 0.
 2. `fell = ball.y >= floor_limit` (positive y is down).
-3. Walk `physics_get_player_hits`. Any `BARRIER` → barrier = true. Fatal contacts resolve first, independent of spawn order.
+3. Walk `physics_get_player_hits`. Any `BARRIER` → barrier = true (nothing spawns one now). `main.c` also passes `demo_crashed()` in as the `barrier` argument.
 4. If neither barrier nor fell, despawn each hit `PICKUP` and count it.
 5. `game_step`, then `physics_set_scroll_speed(running ? progress.speed : 0)`.
 

@@ -7,8 +7,28 @@ void demo_request(DemoAction action);
 const GameState *demo_state(void);
 bool demo_start(PlayerRef *player);
 bool demo_prepare(PlayerRef player, int16_t steering);
+/* True once the ball has been shoved back off z = 0 by the front of a platform. */
+bool demo_crashed(PlayerRef player);
 /* HUD for raster_end(): draws row y of the overlay into line */
 void demo_overlay_row(const GameState *game, uint8_t y, uint16_t *line);
 /* Red GAME OVER text for the death screen, drawn after any color filter */
 void demo_game_over_row(uint8_t y, uint16_t *line);
+
+/* A platform as the renderer sees it, in physics axes (y down). */
+typedef struct {
+    Vector3 center;                /* middle of the slab */
+    fp6_t half_w, half_h, half_d;  /* slab half extents */
+    angle_t roll;                  /* about z, same as RigidBody.roll */
+    bool ramp;                     /* a wedge sits on the far end of the top */
+    Vector3 ramp_base;             /* middle of the wedge's base, on the top surface */
+    fp6_t ramp_h, ramp_half_d;     /* wedge height, half length */
+} CoursePad;
+
+/* Platforms in front of z_clip, nearest first. A platform is cut at z_clip, so
+ * nothing the renderer draws crosses the camera's near plane. */
+uint8_t demo_course_pads(CoursePad *out, uint8_t max, fp6_t z_clip);
+/* Test hooks. Seed the next demo_start (otherwise it mixes in the clock). */
+void demo_course_seed(uint16_t seed);
+/* Pads planned without proof the ball can reach them, since demo_start */
+uint16_t demo_course_fallbacks(void);
 #endif

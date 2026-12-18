@@ -5,33 +5,40 @@
 ```mermaid
 flowchart TD
     A[render_frame] --> B[hide all models]
-    B --> C["place ball + each PICKUP/BARRIER<br/>into a model slot (y negated)"]
+    B --> C["ball from physics; coins from physics PICKUPs"]
+    B --> P["demo_course_pads(): slabs + ramp wedges"]
     C --> D[S3L_newFrame, raster_begin]
+    P --> D
     D --> E[S3L_drawScene]
     E -->|"per visible tri"| F["emit_triangle: shade, 16-bit z"]
     F --> G["raster_add: sort verts, clamp,<br/>edge slopes, depth plane (36B Tri)"]
-    G --> H["raster_end(road_row, overlay_row)"]
+    G --> H["raster_end(grid_row, overlay_row)"]
     H --> I{"for each row y"}
-    I --> J["background: backdrop + road"]
+    I --> J["background: neon grid"]
     J --> K["draw_span per triangle<br/>(depth line keeps nearest)"]
     K --> L["overlay: HUD, death filter"]
     L --> M[platform_draw_row y, 0..W-1]
 ```
 
-## Models and camera
+## Camera
 
-- `MODEL_COUNT` = 1 ball + 6 coins + 2 barriers.
+- Looks along the hill from behind and above the ball: pitch 14 (S3L units, ~10°), focal 170, 26 px above the ball, 56 px behind.
+- The horizon is computed from the pitch (`FOCAL * tan(PITCH)`), row ~35. The track's far end sits below it, which is what makes it read as a descent.
+- The ball sits low on the screen. There's lots of room to see what's coming.
 
-| Model | Mesh | Notes |
-|---|---|---|
-| Ball | icosphere, 20 tris | alternating facet colours so the spin reads |
-| Coin | 8-vertex fan, 6 tris | no backface culling, yaw wobbles with `sin(z/8)` |
-| Barrier | cube, 12 tris | one shared mesh, separate transforms |
+## Models
+
+| Model | Count | Mesh | Notes |
+|---|---|---|---|
+| Ball | 1 | icosphere, 20 tris | alternating facet colours so the spin reads |
+| Coin | 6 | hexagon fan, 4 tris | no backface culling, yaw wobbles with `sin(z/8)` |
+| Slab | 4 | unit cube, 12 tris | stretched by `scale` = half extents, rotated by roll |
+| Wedge | 4 | cube with its near top edge dropped, 6 tris | the ramp. Same roll as its slab |
 
 - `place()` copies the physics position into the model transform and **negates y** (physics y is down, S3L y is up).
-- The ball spins from `distance_fp` and rolls with its x position.
-- Camera is fixed behind the ball: pitch 32, height 16 (`CAMERA_HEIGHT - 3`), back 22.
-- `RASTER_MAX_TRIS` = 64. Worst case before culling is 20 + 36 + 24 = 80, and extras are dropped silently (`raster_dropped()` counts them).
+- Roll: physics `angle_t` (65536 = turn) → S3L (512 = turn) with `(roll + 64) >> 7`, same sign. Checked against the physics rotation to within 0.6 px.
+- Slabs and wedges come from `demo_course_pads()`. A slab is cut 40 px behind the ball (`CLIP_BEHIND`) so no triangle crosses the near plane. S3L is built with `S3L_NEAR_CROSS_STRATEGY 0`, which drops any triangle that does. The cut is below the bottom of the screen.
+- Triangle budget: `RASTER_MAX_TRIS` = 64, extras are dropped silently (`raster_dropped()`). Measured over 24,000 frames (level 35): avg 40, max 59, no drops. Coins are the biggest share (avg 15, max 24). That's why they're hexagons.
 
 ## Rasterizer (`raster.c`)
 
@@ -42,17 +49,16 @@ flowchart TD
 
 | Pass | Where | What |
 |---|---|---|
-| Background | `road_row` | grid backdrop, road, stripes, edge bands, ball shadow |
-| Triangles | `draw_span` | ball, coins, barriers |
+| Background | `grid_row` | neon grid floor + mirrored ceiling (`backdrop_row`) |
+| Triangles | `draw_span` | ball, coins, slabs, wedges |
 | Overlay | `overlay_row` | HUD, death filter |
 
 - Diff-send mode (only the changed columns) exists but isn't used here, because both callbacks are set, so every row goes out in full.
 
-## Road and backdrop (`road_row`, `backdrop.c`)
+## Backdrop (`grid_row`, `backdrop.c`)
 
-- Solves the floor plane per screen row with the same camera maths as S3L. This gives the road half-width, stripe phase (from `distance_fp`), and the depth `z` used for the ball's shadow.
-- The shadow only appears on the row where the floor depth is within 2 px of the ball (`CAMERA_BACK`).
-- The floor grid is mirrored about the horizon (`BACKDROP_HORIZON` = 23) to make the ceiling. Horizontal lines are where floor depth crosses a multiple of 16 px, and they thin out when more than one cell passes per row.
+- The grid is a floor plane as seen by the scene camera, mirrored about the horizon for the ceiling. It's static. There's no road any more, since platforms are real models.
+- Horizontal lines are where floor depth crosses a multiple of 16 px, and they thin out when more than one cell passes per row.
 - `backdrop_row` is a cheap per-pixel compare and add. The 6 rows nearest the horizon glow brighter, and vertical lines are skipped when cells are under 8 px wide.
 
 ## HUD and death screen (`demo_overlay.c`, `overlay_row`)

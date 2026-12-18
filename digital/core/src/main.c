@@ -44,6 +44,10 @@
 #define CAMERA_BACK 22
 #define ROAD_HALF 24
 
+#define DEADZONE_RANGE 16
+#define DEADZONE_MIN (512 - DEADZONE_RANGE)
+#define DEADZONE_MAX (512 + DEADZONE_RANGE)
+
 static GameState game;
 static unsigned requests;
 
@@ -107,21 +111,20 @@ static void game_tick(const PlatformInput *in) {
     requests = 0;
     if (game.phase != GAME_RUNNING)
         return;
-    // int16_t steering = in->l_stick_x < 384u ? -32 : (in->l_stick_x > 640u ?
-    // 32 : 0);
+
     // stick x 0 -> 1024 middle 512
     // 448 - 576 as deadband
-
     int16_t steering = 0;
     int16_t x = (int16_t)in->l_stick_x;
     // If x less than deadband, subtracting deadband makes it negative, so we
     // steer the other way
-    if (x < 448) {
-        steering = (x - 448) >> 4;
-    } else if (x > 576) {
-        steering = (x - 576) >> 4;
+    if (x < DEADZONE_MIN) {
+        steering = (x - DEADZONE_MIN) >> 4;
+    } else if (x > DEADZONE_MAX) {
+        steering = (x - DEADZONE_MAX) >> 4;
     }
     steering = -steering;
+
     if (!demo_prepare(player_ref, steering)) {
         game.phase = GAME_ERROR;
         physics_set_scroll_speed(0);
@@ -233,7 +236,8 @@ static void road_row(uint8_t y, uint16_t *line) {
     uint8_t hline = gy == BACKDROP_HORIZON;
     uint16_t spacing = 0;
     if (gray > 0) {
-        spacing = (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
+        spacing =
+            (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
         if (gabove > 0) {
             int32_t z0 = floor_z(sn, cs, gdy, gray);
             int32_t z1 = floor_z(sn, cs, gdy - 1, gabove);

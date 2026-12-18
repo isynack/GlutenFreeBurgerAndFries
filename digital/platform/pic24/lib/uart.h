@@ -7,8 +7,8 @@
  * UART1 debug serial port, 8N1, polled.
  *
  * Pins (28-pin DIP):
- *   RB2 / RP2  (pin 6)  U1TX, output
- *   RB3 / RP3  (pin 7)  U1RX, input
+ *   RB12 / RP12  (pin 23)  U1TX, output
+ *   RB13 / RP13  (pin 24)  U1RX, input
  *
  * Peripherals: UART1.
  */

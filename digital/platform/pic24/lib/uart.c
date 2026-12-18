@@ -11,12 +11,12 @@
 #include "xc.h"
 
 /* Pin configurations */
-#define UART_TX_LAT LATBbits.LATB2
-#define UART_TX_TRIS TRISBbits.TRISB2
-#define UART_TX_PCFG AD1PCFGbits.PCFG4 // RB2 is also AN4
-#define UART_RX_TRIS TRISBbits.TRISB3
-#define UART_RX_PCFG AD1PCFGbits.PCFG5 // RB3 is also AN5
-#define UART_RX_RP 3                   // U1RX on RP3
+#define UART_TX_LAT LATBbits.LATB12
+#define UART_TX_TRIS TRISBbits.TRISB12
+#define UART_TX_PCFG AD1PCFGbits.PCFG12 // RB12 is also AN12
+#define UART_RX_TRIS TRISBbits.TRISB13
+#define UART_RX_PCFG AD1PCFGbits.PCFG11 // RB13 is also AN11
+#define UART_RX_RP 13                   // U1RX on RP13
 
 /* Baud rate with BRGH = 1: baud = FCY / (4 * (BRG + 1)), rounded */
 #define UART_BRG ((FCY + 2 * UART_BAUD) / (4 * UART_BAUD) - 1)
@@ -29,8 +29,8 @@ void init_uart(void) {
     UART_RX_TRIS = 1;
 
     pps_unlock();
-    RPOR1bits.RP2R = PPS_OUT_U1TX;  // RP2 is U1TX
-    RPINR18bits.U1RXR = UART_RX_RP; // U1RX reads RP3
+    RPOR6bits.RP12R = PPS_OUT_U1TX; // RP12 is U1TX
+    RPINR18bits.U1RXR = UART_RX_RP; // U1RX reads RP13
     pps_lock();
 
     U1MODE = 0;          // 8N1, no flow control

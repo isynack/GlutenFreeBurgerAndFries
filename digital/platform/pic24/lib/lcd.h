@@ -16,7 +16,7 @@
  *   RB7         (pin 16)  LCD RESET, output, active low
  *   RB8 / RP8   (pin 17)  SCK1OUT, output
  *   RB9 / RP9   (pin 18)  SDO1 (LCD SDA / MOSI), output
- *   RB13        (pin 24)  flash CS, output, held high
+ *   RB13        (pin 24)  flash CS, removed for now (pin is U1RX)
  *
  * Peripherals: SPI1.
  */

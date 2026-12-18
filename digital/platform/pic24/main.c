@@ -38,8 +38,8 @@
  *    3  RA1 / AN1    joystick Y                  [joystick]
  *    4  RB0          PGED1 debug                 [config bits]
  *    5  RB1          PGEC1 debug                 [config bits]
- *    6  RB2 / RP2    U1TX                        [uart]
- *    7  RB3 / RP3    U1RX                        [uart]
+ *    6  RB2          free
+ *    7  RB3          free
  *    9  RA2          button B1                   [button]
  *   10  RA3          free
  *   11  RB4          button B2                   [button]
@@ -49,7 +49,8 @@
  *   16  RB7          LCD RESET                   [lcd]
  *   17  RB8 / RP8    SCK1OUT                     [lcd]
  *   18  RB9 / RP9    SDO1                        [lcd]
- *   24  RB13         flash CS, held high         [lcd]
+ *   23  RB12 / RP12  U1TX                        [uart]
+ *   24  RB13 / RP13  U1RX                        [uart]
  *   25  RB14 / RP14  OC1 audio PWM               [audio]
  */
 

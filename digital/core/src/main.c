@@ -42,7 +42,7 @@
 #define FOCAL 100
 #define CAMERA_HEIGHT 19
 #define CAMERA_BACK 22
-#define ROAD_HALF 24
+#define ROAD_HALF TERRAIN_HALF_WIDTH
 
 #define DEADZONE_RANGE 16
 #define DEADZONE_MIN (512 - DEADZONE_RANGE)
@@ -80,7 +80,7 @@ static void start_run(void) {
     requests = 0;
     distance_fp = 0;
     game_reset(&game);
-    if (!demo_start(&player_ref)) {
+    if (!demo_start_terrain(&player_ref)) {
         game.phase = GAME_ERROR;
         return;
     }
@@ -132,6 +132,11 @@ static void game_tick(const PlatformInput *in) {
     }
     distance_fp = (uint16_t)(distance_fp + (uint16_t)game.progress.speed);
     tick_physics();
+    if (!demo_finish(player_ref)) {
+        game.phase = GAME_ERROR;
+        physics_set_scroll_speed(0);
+        return;
+    }
     if (actions & DEMO_LEVEL)
         game.progress.ticks = LEVEL_TICKS - 1u;
     GameCue cue = game_after_physics_with_events(
@@ -215,15 +220,50 @@ static void road_row(uint8_t y, uint16_t *line) {
     int dy = (int)y - (int)SCREEN_HEIGHT / 2;
     int32_t ray = sn * FOCAL + cs * dy;
     int width = 0, stripe = 0, shadow = -200;
-    int32_t z = 0;
+    int left = center, right = center;
+    int ramp_width = 0, ramp_stripe = 0, ramp_shadow = -200;
+    TerrainSlice slice = {.kind = COURSE_GAP};
     if (ray > 0) {
-        width = (int)(ROAD_HALF * ray / (CAMERA_HEIGHT * S3L_F));
-        z = floor_z(sn, cs, dy, ray);
-        if (width > 0) {
-            if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
+        uint16_t phase = demo_terrain_phase();
+        int32_t z = floor_z(sn, cs, dy, ray) - PX_TO_FP(CAMERA_BACK);
+        if (z <= TERRAIN_VIEW_LIMIT) {
+            slice = terrain_slice(phase, z);
+            if (slice.kind == COURSE_RAMP) {
+                slice.kind = COURSE_FLAT;
+                slice.rise = 0;
+            }
+        }
+
+        int32_t start = terrain_next_ramp(phase, -PX_TO_FP(CAMERA_BACK));
+        if (start <= TERRAIN_VIEW_LIMIT) {
+            int32_t forward = cs * FOCAL - sn * dy;
+            int32_t ramp_z = forward *
+                (4 * PX_TO_FP(CAMERA_HEIGHT) + PX_TO_FP(CAMERA_BACK) + start) /
+                (4 * ray + forward) - PX_TO_FP(CAMERA_BACK);
+            if (ramp_z >= start && ramp_z < start + TERRAIN_RAMP_LENGTH &&
+                ramp_z <= TERRAIN_VIEW_LIMIT && ramp_z < z) {
+                TerrainSlice ramp = terrain_slice(phase, ramp_z);
+                int32_t height = PX_TO_FP(CAMERA_HEIGHT) - ramp.rise;
+                ramp_width = (int)((int32_t)TERRAIN_RAMP_HALF * ray /
+                                   (height * S3L_F));
+                ramp_stripe = (int)((ramp_z - start) / FP_SCALE) % 16;
+                if (ball && ramp_z >= -PX_TO_FP(2) && ramp_z <= PX_TO_FP(2) &&
+                    ball->body.position.x >= -TERRAIN_RAMP_HALF &&
+                    ball->body.position.x <= TERRAIN_RAMP_HALF)
+                    ramp_shadow = center + (int)((int32_t)ball->body.position.x *
+                                                 ramp_width / TERRAIN_RAMP_HALF);
+            }
+        }
+        if (slice.kind != COURSE_GAP) {
+            int32_t height = PX_TO_FP(CAMERA_HEIGHT) - slice.rise;
+            width = (int)((int32_t)ROAD_HALF * FP_SCALE * ray / (height * S3L_F));
+            left = center + (int)((int32_t)width * slice.left / PX_TO_FP(ROAD_HALF));
+            right = center + (int)((int32_t)width * slice.right / PX_TO_FP(ROAD_HALF));
+            stripe = (int)(((uint16_t)((int32_t)phase + z) / FP_SCALE) % 16u);
+            if (ball && z >= -PX_TO_FP(2) && z <= PX_TO_FP(2) &&
+                terrain_supports(slice, ball->body.position.x))
                 shadow = center + (int)((int32_t)ball->body.position.x * width /
-                                        (ROAD_HALF * FP_SCALE));
-            stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
+                                        PX_TO_FP(ROAD_HALF));
         }
     }
 
@@ -250,13 +290,13 @@ static void road_row(uint8_t y, uint16_t *line) {
     }
     backdrop_row(line, (uint8_t)(gy - BACKDROP_HORIZON), hline, spacing);
     int edge = width / 14 + 1;
-    for (int x = center - width + 1; x < center + width; ++x) {
+    for (int x = left + 1; x < right; ++x) {
         if (x < 0 || x >= (int)SCREEN_WIDTH)
             continue;
         int dx = abs(x - center);
         if (abs(x - shadow) <= width / 8) {
             line[x] = rgb(16, 22, 48);
-        } else if (dx >= width - edge) {
+        } else if (x <= left + edge || x >= right - edge) {
             if (stripe < 8)
                 line[x] = rgb(255, 85, 137);
             else
@@ -266,6 +306,17 @@ static void road_row(uint8_t y, uint16_t *line) {
         } else {
             line[x] = rgb(36, 49, 85);
         }
+    }
+
+    for (int x = center - ramp_width; x < center + ramp_width; ++x) {
+        if (x < 0 || x >= (int)SCREEN_WIDTH)
+            continue;
+        bool border = abs(x - center) >= ramp_width - 2;
+        if (abs(x - ramp_shadow) <= ramp_width / 3)
+            line[x] = rgb(16, 22, 48);
+        else
+            line[x] = border || ramp_stripe < 3
+                          ? rgb(255, 208, 91) : rgb(113, 66, 81);
     }
 }
 

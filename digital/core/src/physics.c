@@ -191,6 +191,14 @@ void physics_apply_player_input(PlayerRef player, Vector3 input) {
     player_obj->body.velocity = input;
 }
 
+bool physics_set_player_vertical(PlayerRef player, fp6_t y, fp6_t velocity_y) {
+    PhysicsObject *obj = physics_get_player_by_ref_mut(player);
+    if (obj == NULL) return false;
+    obj->body.position.y = y;
+    obj->body.velocity.y = velocity_y;
+    return true;
+}
+
 bool physics_apply_object_input(ObjectRef ref, Vector3 velocity,
                                 angle_t omega) {
     PhysicsObject *obj = physics_get_object_by_ref_mut(ref);

@@ -192,6 +192,9 @@ uint8_t physics_get_num_objects(void);
  */
 void physics_apply_player_input(const PlayerRef player, Vector3 input);
 
+/* Course top-surface contact: change Y velocity only. */
+bool physics_set_player_vertical(PlayerRef player, fp6_t y, fp6_t velocity_y);
+
 /**
  * Apply input to a specific object in the world, if it exists. For infinite
  * scrolling see the function physics_set_scroll_speed

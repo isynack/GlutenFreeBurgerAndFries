@@ -87,6 +87,9 @@ void platform_frame_end(void);
  */
 uint16_t platform_get_ticks(void);
 
+/* Vary the course on each run, independently of the resettable frame clock. */
+uint16_t platform_course_seed(void);
+
 /**
  * Get the current input state
  * SDL: Also handles window events and BTN_QUIT.

@@ -10,6 +10,7 @@ static PlatformInput controls = {.l_stick_x = 512};
 static unsigned ball_pixels, ball_x;
 static unsigned sounds[5], pixels;
 
+uint16_t platform_course_seed(void) { return 42; }
 uint16_t platform_get_ticks(void) { return clock_ms; }
 void platform_get_input(PlatformInput *input) { *input = controls; }
 void platform_frame_end(void) {}
@@ -53,7 +54,9 @@ int main(void) {
     frames(1);
     assert(demo_state()->phase == GAME_RUNNING && demo_state()->progress.ticks == 0);
     controls.buttons = 0;
-    frames(125);
+    frames(12);
+    demo_request(DEMO_LEVEL);
+    frames(1);
     assert(sounds[SFX_COIN] && sounds[SFX_LEVEL] == 1);
     controls.l_stick_x = STICK_MAX;
     controls.buttons = BTN_USE;
@@ -72,6 +75,10 @@ int main(void) {
     demo_request(DEMO_LEVEL);
     frames(1);
     assert(demo_state()->progress.level == 2);
+    assert(physics_get_scroll_speed() == LEVEL_BASE_SPEED);
+    demo_request(DEMO_LEVEL);
+    frames(1);
+    assert(demo_state()->progress.level == 3);
     assert(physics_get_scroll_speed() == LEVEL_BASE_SPEED + LEVEL_SPEED_STEP);
     demo_request(DEMO_DEATH);
     frames(1);
@@ -79,7 +86,7 @@ int main(void) {
     demo_request(DEMO_COIN);
     demo_request(DEMO_LEVEL);
     frames(1);
-    assert(demo_state()->coins == 1 && demo_state()->progress.level == 2);
+    assert(demo_state()->coins == 1 && demo_state()->progress.level == 3);
     demo_request(DEMO_RESTART);
     frames(1);
     assert(demo_state()->phase == GAME_RUNNING && demo_state()->coins == 0);

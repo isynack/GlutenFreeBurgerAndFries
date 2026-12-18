@@ -172,6 +172,11 @@ void platform_frame_end(void) {
     }
 }
 
+uint16_t platform_course_seed(void) {
+    /* Mix sub-millisecond timing with the low bits of the ADC readings. */
+    return (uint16_t)(time_millis() ^ TMR1 ^ (joystick_raw_x() << 6) ^ joystick_raw_y());
+}
+
 uint16_t platform_get_ticks(void) { return (uint16_t)time_millis(); }
 
 /* Convert the calibrated, centered ADC reading to the shared 0..1023 range. */

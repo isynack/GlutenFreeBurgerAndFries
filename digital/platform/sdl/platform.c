@@ -142,6 +142,10 @@ void platform_frame_end(void) {
     SDL_RenderPresent(s_renderer);
 }
 
+uint16_t platform_course_seed(void) {
+    return (uint16_t)SDL_GetPerformanceCounter();
+}
+
 uint16_t platform_get_ticks(void) {
     return (uint16_t)(SDL_GetTicks() - s_start_ms);
 }

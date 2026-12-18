@@ -29,7 +29,7 @@
 #define S3L_STENCIL_BUFFER 0
 #define S3L_Z_BUFFER 0
 
-#define S3L_MAX_TRIANGES_DRAWN 64 // sort array, 6 B per triangle
+#define S3L_MAX_TRIANGES_DRAWN 72 // sort array, 6 B per triangle
 
 #define S3L_PIXEL_FUNCTION draw_pixel
 
@@ -53,8 +53,8 @@ static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
 
 /* Positions use the same 64 units per world pixel as the physics engine.
- * The demo spawns one target at a time. Keep the other mesh hidden. */
-enum { BALL, COIN, BARRIER_MODEL, MODEL_COUNT };
+ * Each active barrier needs its own transform, sharing one box mesh. */
+enum { BALL, COIN, BARRIER_MODEL, MODEL_COUNT = BARRIER_MODEL + COURSE_MAX_BARRIERS };
 static S3L_Scene scene;
 static S3L_Model3D models[MODEL_COUNT];
 static const S3L_Unit ball_vertices[] = { ICOSPHERE_VERTICES(384L) };
@@ -77,7 +77,7 @@ static void start_run(void) {
     requests = 0;
     distance_fp = 0;
     game_reset(&game);
-    if (!demo_start(&player_ref)) {
+    if (!demo_start(&player_ref, platform_course_seed())) {
         game.phase = GAME_ERROR;
         return;
     }
@@ -91,7 +91,8 @@ void init_core(void) {
     start_run();
     S3L_model3DInit(ball_vertices, 12, ball_faces, 20, &models[BALL]);
     S3L_model3DInit(coin_vertices, 16, coin_faces, 28, &models[COIN]);
-    S3L_model3DInit(box_vertices, 8, box_faces, 12, &models[BARRIER_MODEL]);
+    for (unsigned i = BARRIER_MODEL; i < MODEL_COUNT; ++i)
+        S3L_model3DInit(box_vertices, 8, box_faces, 12, &models[i]);
     S3L_sceneInit(models, MODEL_COUNT, &scene);
     scene.camera.focalLength = FOCAL * S3L_F / (SCREEN_WIDTH / 2);
     scene.camera.transform.translation.y = PX_TO_FP(CAMERA_HEIGHT - 3);
@@ -109,7 +110,7 @@ static void game_tick(const PlatformInput *in) {
         physics_set_scroll_speed(0);
         return;
     }
-    distance_fp = (uint16_t)(distance_fp + (uint16_t)game.progress.speed);
+    distance_fp = (uint16_t)(distance_fp + (uint16_t)physics_get_scroll_speed());
     tick_physics();
     if (actions & DEMO_LEVEL) game.progress.ticks = LEVEL_TICKS - 1u;
     GameCue cue = game_after_physics_with_events(&game, player_ref, PX_TO_FP(16),
@@ -194,11 +195,12 @@ static void render_frame(void) {
         models[BALL].transform.rotation.x = (distance_fp * 512L / 1206) % S3L_F;
         models[BALL].transform.rotation.z = -ball->body.position.x / 2;
     }
+    unsigned barrier = BARRIER_MODEL;
     for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
         const PhysicsObject *obj = physics_get_object_by_idx(i);
         if (!obj) continue;
         if (obj->object.kind == PICKUP) place(COIN, obj);
-        if (obj->object.kind == BARRIER) place(BARRIER_MODEL, obj);
+        if (obj->object.kind == BARRIER && barrier < MODEL_COUNT) place(barrier++, obj);
     }
     models[COIN].transform.rotation.y = (distance_fp / 8u) % S3L_F;
     S3L_newFrame();

@@ -10,9 +10,9 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id) {
 int main(void) {
     LevelProgress p;
     level_reset(&p);
-    for (unsigned level = 1; level <= 20; ++level) {
+    for (unsigned level = 1; level <= 55; ++level) {
         assert(p.level == level);
-        assert(p.speed == (level < 17 ? 64 + 8 * ((int)level - 1) : 192));
+        assert(p.speed == (level < 48 ? 64 + 8 * ((int)level / 3) : 192));
         for (unsigned i = 1; i <= 1250; ++i) {
             bool changed = level_tick(&p);
             assert(changed == (i == 1250));

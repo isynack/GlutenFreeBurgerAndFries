@@ -31,7 +31,7 @@ static inline bool level_tick(LevelProgress *state) {
     if (state->level == UINT16_MAX)
         return false;
     ++state->level;
-    if (state->speed < LEVEL_MAX_SPEED)
+    if (state->level % 3u == 0 && state->speed < LEVEL_MAX_SPEED)
         state->speed = (int16_t)(state->speed + LEVEL_SPEED_STEP);
     return true;
 }

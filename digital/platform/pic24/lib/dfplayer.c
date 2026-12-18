@@ -141,7 +141,7 @@ void dfplayer_init(void) {
     U1STAbits.UTXEN = U2STAbits.UTXEN = 1;
 
     __delay_ms(3000);
-    command(1, 0x06, 30);
+    command(1, 0x06, 15);
     command(2, 0x06, 18);
     __delay_ms(100);
     command(1, 0x07, 1);

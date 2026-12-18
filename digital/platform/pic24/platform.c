@@ -13,47 +13,21 @@
 #include "lib/tick.h"
 #include "lib/uart.h"
 #include "xc.h"
-#include <stdbool.h>
 #include <stdint.h>
 
 #if LCD_WIDTH != SCREEN_WIDTH || LCD_HEIGHT != SCREEN_HEIGHT
 #error "LCD_ROTATION does not match SCREEN_WIDTH x SCREEN_HEIGHT"
 #endif
 #if LCD_COLOR_BITS != 16
-#error "platform_set_pixel() sends single pixels, needs LCD_COLOR_BITS 16"
+#error "platform_draw_row() sends RGB565 words, needs LCD_COLOR_BITS 16"
 #endif
 
 /*
- * Pixel run:
- * No framebuffer bc it cannot fit in 8 KB RAM
- * Pixels go straight to the LCD!
- * A pixel right of the previous one is added to the open window,
- * otherwise a new window opens
- * from that pixel to the end of the row.
- */
-static bool g_run_open;
-static uint8_t g_run_x0;         // first pixel of the open run
-static uint8_t g_run_x, g_run_y; // next pixel position in the open run
-
-/*
- * Dirty area:
- * Bounding box of every run drawn since the last clear.
- * Clearing only this box instead of the full screen saves SPI time,
- * a full clear is 41 ms at 8 MHz.
- * Starts as the full screen since LCD RAM holds noise after init.
- */
-static bool g_dirty = true;
-static uint8_t g_dirty_x0 = 0, g_dirty_y0 = 0;
-static uint8_t g_dirty_x1 = LCD_WIDTH - 1, g_dirty_y1 = LCD_HEIGHT - 1;
-
-/*
  * Frame stats:
- * Totals over the current report period, printed over UART once a second.
- * The core does not call platform_frame_begin(), so phases are split at
- * the hooks it does call:
- *   logic  previous frame_end -> clear_screen  (input, game ticks, setup)
- *   clear  clear_screen                        (dirty area fill)
- *   draw   clear_screen end   -> frame_end     (raster + pixel SPI)
+ * Totals over the current report period printed w/UART once per second.
+ * Phases are split at the frame hooks:
+ *   logic  previous frame_end -> frame_begin  (input, game ticks)
+ *   draw   frame_begin        -> frame_end    (projection, raster, row SPI)
  * Times are in whole ms from time_millis(), per-second totals average out.
  */
 #define STATS_PERIOD_MS 1000UL
@@ -61,9 +35,9 @@ static uint8_t g_dirty_x1 = LCD_WIDTH - 1, g_dirty_y1 = LCD_HEIGHT - 1;
 static uint32_t g_stat_period_start; // start of the report period
 static uint32_t g_stat_mark;         // end of the last measured phase
 static uint16_t g_stat_frames;
-static uint32_t g_stat_windows; // lcd_begin_pixels() calls
+static uint32_t g_stat_windows; // platform_draw_row() calls
 static uint32_t g_stat_pixels;
-static uint32_t g_stat_logic_ms, g_stat_clear_ms, g_stat_draw_ms;
+static uint32_t g_stat_logic_ms, g_stat_draw_ms;
 
 /* Add the time since the last mark to *total and move the mark */
 static void stat_phase(uint32_t *total) {
@@ -87,91 +61,43 @@ static void stat_report(void) {
     stat_put_avg(" | win/f ", g_stat_windows);
     stat_put_avg(" px/f ", g_stat_pixels);
     stat_put_avg(" | ms/f logic ", g_stat_logic_ms);
-    stat_put_avg(" clear ", g_stat_clear_ms);
     stat_put_avg(" draw ", g_stat_draw_ms);
-    stat_put_avg(" total ", g_stat_logic_ms + g_stat_clear_ms + g_stat_draw_ms);
+    stat_put_avg(" total ", g_stat_logic_ms + g_stat_draw_ms);
     uart_puts("\r\n");
 
     g_stat_frames = 0;
     g_stat_windows = 0;
     g_stat_pixels = 0;
     g_stat_logic_ms = 0;
-    g_stat_clear_ms = 0;
     g_stat_draw_ms = 0;
     g_stat_period_start = time_millis();
 }
 
-/* Grow the dirty area to cover row y from x0 to x1 */
-static void mark_dirty(uint8_t x0, uint8_t x1, uint8_t y) {
-    if (!g_dirty) {
-        g_dirty_x0 = x0;
-        g_dirty_x1 = x1;
-        g_dirty_y0 = y;
-        g_dirty_y1 = y;
-        g_dirty = true;
-        return;
-    }
-    if (x0 < g_dirty_x0)
-        g_dirty_x0 = x0;
-    if (x1 > g_dirty_x1)
-        g_dirty_x1 = x1;
-    if (y < g_dirty_y0)
-        g_dirty_y0 = y;
-    if (y > g_dirty_y1)
-        g_dirty_y1 = y;
-}
-
-/* Close the open run, if any */
-static void end_run(void) {
-    if (g_run_open) {
-        lcd_end_pixels();
-        mark_dirty(g_run_x0, (uint8_t)(g_run_x - 1), g_run_y);
-        g_run_open = false;
-    }
-}
-
 void init_platform(void) {
+    // LCD RAM has noise after init
+    lcd_fill_rect(0, 0, LCD_WIDTH, LCD_HEIGHT, LCD_MAGENTA);
+
     g_stat_period_start = time_millis();
     g_stat_mark = g_stat_period_start;
     // iled_color_t wheel_color = iled_wheel(10);
     // iled_set(wheel_color.red, wheel_color.green, wheel_color.blue);
 }
 
-void platform_frame_begin(void) {}
+void platform_frame_begin(void) { stat_phase(&g_stat_logic_ms); }
 
-void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
-                        uint8_t b) {
-    uint16_t color = rgb888_to_rgb_565(r, g, b);
+void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
+                       const uint16_t *line) {
+    uint8_t w = (uint8_t)(x1 - x0 + 1);
 
-    if (!g_run_open || x != g_run_x || y != g_run_y) {
-        end_run();
-        lcd_begin_pixels((uint8_t)x, (uint8_t)y, (uint8_t)(LCD_WIDTH - x), 1);
-        g_run_x0 = (uint8_t)x;
-        g_run_open = true;
-        g_stat_windows++;
-    }
-    lcd_write_pixels(&color, 1);
-    g_run_x = (uint8_t)(x + 1);
-    g_run_y = (uint8_t)y;
+    lcd_begin_pixels(x0, y, w, 1);
+    lcd_write_pixels(&line[x0], w);
+    lcd_end_pixels();
 
-    g_stat_pixels++;
-}
-
-void platform_clear_screen() {
-    end_run();
-    stat_phase(&g_stat_logic_ms);
-    if (!g_dirty)
-        return; // nothing drawn since the last clear
-
-    lcd_fill_rect(g_dirty_x0, g_dirty_y0,
-                  (uint8_t)(g_dirty_x1 - g_dirty_x0 + 1),
-                  (uint8_t)(g_dirty_y1 - g_dirty_y0 + 1), LCD_BLACK);
-    g_dirty = false;
-    stat_phase(&g_stat_clear_ms);
+    g_stat_windows++;
+    g_stat_pixels += w;
 }
 
 void platform_frame_end(void) {
-    end_run();
     stat_phase(&g_stat_draw_ms);
     g_stat_frames++;
 

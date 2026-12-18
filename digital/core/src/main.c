@@ -3,6 +3,7 @@
 #include "fp_math.h"
 #include "physics.h"
 #include "platform.h"
+#include "raster.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -20,17 +21,16 @@
 #define S3L_NEAR (S3L_F / 5)
 
 #define S3L_USE_WIDER_TYPES 0
+#define S3L_SORT 0 // raster.c resolves visibility using a depth line
 
 #define S3L_FLAT 0
 #define S3L_NEAR_CROSS_STRATEGY 0
 #define S3L_PERSPECTIVE_CORRECTION 0 // affine removing per-seg 32b division
-#define S3L_SORT 1 // back to front, no z-buffer (8 KB RAM on the PIC)
 #define S3L_STENCIL_BUFFER 0
 #define S3L_Z_BUFFER 0
 
-#define S3L_MAX_TRIANGES_DRAWN 64 // sort array, 6 B per triangle
-
 #define S3L_PIXEL_FUNCTION draw_pixel
+#define S3L_TRIANGLE_FUNCTION emit_triangle
 
 #include "renderer.h"
 
@@ -105,8 +105,6 @@ S3L_Model3D sphere_model;
 S3L_Model3D models[MODEL_COUNT];
 
 S3L_Vec4 toLight;
-uint16_t l0, l1, l2;
-S3L_Vec4 n0, n1, n2, nt;
 
 // const Object player_obj = {
 //     .state = ACTIVE,
@@ -311,114 +309,57 @@ static void game_tick(const PlatformInput *in) {
 }
 
 /*
- * Draw a single S3L rendered pixel to the screen
- * TODO: For the real PIC implementation of this it seems far from optimal to
- * call a function every time a pixel is ready! Rather, turn this into a macro
- * or inline it somehow to remove the overhead?
+ * Flat color of one triangle.
+ * Sphere: brightness from the averaged vertex normals against toLight,
+ * 1 (facing away) to 511 (facing the light) out of 512.
  */
-static void draw_pixel(S3L_PixelInfo *p) {
-    uint8_t r, g, b;
+static uint16_t shade(S3L_Index model, S3L_Index tri) {
+    S3L_Vec4 n0, n1, n2;
+    S3L_Unit l;
+    uint8_t r = 190, g = 81, b = 195;
 
-    r = 190;
-    g = 81;
-    b = 195;
-
-#if !defined(__XC16__)
-    int16_t f;
-    int16_t l;
-
-    switch (p->modelIndex) {
-    case 0:
-        if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
-            p->barycentric[2] != 0)
-            return;
-
-        S3L_getIndexedTriangleValues(p->triangleIndex, sphere_model.triangles,
+    if (model == 0) {
+        S3L_getIndexedTriangleValues(tri, sphere_model.triangles,
                                      sphere_normals, 3, &n0, &n1, &n2);
+        n0.x += n1.x + n2.x;
+        n0.y += n1.y + n2.y;
+        n0.z += n1.z + n2.z;
 
-        l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) / 2;
-        l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511) / 2;
-        l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511, 511) / 2;
-
-        l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
-        // int16_t l = S3L_interpolateBarycentric(48, 40, 102, p->barycentric);
-
-        // S3L_Unit fog = 0;
-        // r = S3L_clamp(((S3L_Unit)r * l) - fog, 0, 255);
-        // g = S3L_clamp(((S3L_Unit)g * l) - fog, 0, 255);
-        // b = S3L_clamp(((S3L_Unit)b * l) - fog, 0, 255);
-
-        // r = S3L_clamp((((int16_t)r) * l) / S3L_F, 0, 255);
-        // g = S3L_clamp((((int16_t)g) * l) / S3L_F, 0, 255);
-        // b = S3L_clamp((((int16_t)b) * l) / S3L_F, 0, 255);
-
-        f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
-
-        f = f << 1;
-        //
-        //     r = S3L_clamp(((int16_t)r) + f, 0, 255);
-        //     g = S3L_clamp(((int16_t)g) + f, 0, 255);
-        //     b = S3L_clamp(((int16_t)b) + f, 0, 255);
-
-        r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
-        g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
-        b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
-        break;
-    case 1:
-        if (p->triangleIndex == 0 || p->triangleIndex == 1 ||
-            p->triangleIndex == 4 || p->triangleIndex == 5) {
-            // brightest
-            r += 50;
-            g += 50;
-            b += 50;
-        } else if (p->triangleIndex == 2 || p->triangleIndex == 3 ||
-                   p->triangleIndex == 6 || p->triangleIndex == 7) {
-            // middle
-            r += 25;
-            g += 25;
-            b += 25;
-        } else {
-            // dimmest
-            r += 10;
-            g += 10;
-            b += 10;
-        }
-        //         if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
-        //             p->barycentric[2] != 0) {
-        //             r += 50;
-        //             g += 50;
-        //             b += 50;
-        //         }
-        //
-        //         S3L_getIndexedTriangleValues(p->triangleIndex,
-        //         cube_model.triangles,
-        //                                      cube_normals, 3, &n0, &n1, &n2);
-        //
-        //         l0 = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight), -511, 511) /
-        //         2; l1 = 256 + S3L_clamp(S3L_vec3Dot(n1, toLight), -511, 511)
-        //         / 2; l2 = 256 + S3L_clamp(S3L_vec3Dot(n2, toLight), -511,
-        //         511) / 2;
-        //
-        //         int16_t f = ((p->depth - S3L_NEAR) * 255) / (S3L_F * 64);
-        //
-        //         l = S3L_interpolateBarycentric(l0, l1, l2, p->barycentric);
-        //
-        //         f = f << 1;
-        //
-        //         r = S3L_clamp((((int16_t)r) * l) / S3L_F + f, 0, 255);
-        //         g = S3L_clamp((((int16_t)g) * l) / S3L_F + f, 0, 255);
-        //         b = S3L_clamp((((int16_t)b) * l) / S3L_F + f, 0, 255);
-
-        break;
+        l = 256 + S3L_clamp(S3L_vec3Dot(n0, toLight) / 3, -510, 510) / 2;
+        r = (uint8_t)(r * l / S3L_F);
+        g = (uint8_t)(g * l / S3L_F);
+        b = (uint8_t)(b * l / S3L_F);
     }
-#else
-    if (p->barycentric[0] != 0 && p->barycentric[1] != 0 &&
-        p->barycentric[2] != 0)
-        return;
-#endif
 
-    platform_set_pixel(p->x, p->y, r, g, b);
+    return rgb888_to_rgb_565(r, g, b);
 }
+
+/* S3L depth to the raster's 16 bits, far depths saturate */
+static uint16_t depth_to_u16(S3L_Unit z) {
+    return z > 0xFFFF ? 0xFFFFu : (uint16_t)z;
+}
+
+/*
+ * S3L_TRIANGLE_FUNCTION uses every visible projected triangle from
+ * S3L_drawScene(). x and y are already screen pixels (S3L_ScreenCoord, 16 bit)
+ * and z is clamped to S3L_NEAR or farther.
+ */
+static inline void emit_triangle(S3L_Vec4 p0, S3L_Vec4 p1, S3L_Vec4 p2,
+                                 S3L_Index model, S3L_Index tri) {
+    RasterTri t = {
+        .x = {(int16_t)p0.x, (int16_t)p1.x, (int16_t)p2.x},
+        .y = {(int16_t)p0.y, (int16_t)p1.y, (int16_t)p2.y},
+        .z = {depth_to_u16(p0.z), depth_to_u16(p1.z), depth_to_u16(p2.z)},
+        .color = shade(model, tri),
+    };
+    raster_add(&t);
+}
+
+/*
+ * S3L_PIXEL_FUNCTION: required by renderer.h for S3L_drawTriangle(), which
+ * is still compiled but never called. Drawing goes through emit_triangle().
+ */
+static void draw_pixel(S3L_PixelInfo *p) { (void)p; }
 
 static void render_frame(void) {
 
@@ -430,9 +371,12 @@ static void render_frame(void) {
 
     S3L_newFrame();
 
-    platform_clear_screen();
+    platform_frame_begin();
+    raster_begin();
 
     S3L_drawScene(scene);
+
+    raster_end();
 
     //     static uint16_t column[SCREEN_HEIGHT];
     //     uint8_t x, y;

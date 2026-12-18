@@ -49,26 +49,25 @@ typedef struct {
 void init_platform(void);
 
 /**
- * Start a frame!
- * PIC: Waits for the previous frame to complete.
+ * Start a frame! Called by the core before rendering.
+ * PIC: Splits the frame stats into logic and draw time.
  * SDL: Can implement slow-mode timing.
  */
 void platform_frame_begin(void);
 
 /**
- * Set one pixel of the frame
- * @param x Column (0 .. SCREEN_WIDTH - 1)
+ * Send part of one screen row. Rows arrive top to bottom, at most once per
+ * frame. Pixels outside [x0, x1] keep their previous color, the core sends
+ * background over anything it wants erased.
+ * PIC: One LCD window per call.
+ * SDL: Copy into the emulated LCD memory.
  * @param y Row (0 .. SCREEN_HEIGHT - 1)
- * @param r Red (0-255)
- * @param g Green (0-255)
- * @param b Blue (0-255)
+ * @param x0 First column to send (0 .. SCREEN_WIDTH - 1)
+ * @param x1 Last column to send, inclusive (x0 .. SCREEN_WIDTH - 1)
+ * @param line Full row of SCREEN_WIDTH RGB565 pixels, only line[x0..x1] is
+ * read
  */
-void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b);
-
-/**
- * Clear the whole screen
- */
-void platform_clear_screen(void);
+void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1, const uint16_t *line);
 
 /**
  * End a frame.

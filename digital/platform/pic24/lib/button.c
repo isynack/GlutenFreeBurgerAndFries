@@ -17,6 +17,7 @@
 #define B2_TRIS TRISBbits.TRISB4
 #define B2_PULLUP CNPU1bits.CN1PUE
 
+static volatile uint8_t pending, stable;
 static uint8_t g_held;                // debounced state, bit n = button n
 static uint8_t g_changed;             // bits changed by the last update
 static uint8_t g_count[BUTTON_COUNT]; // consecutive reads that differ
@@ -38,9 +39,9 @@ void init_button(void) {
     B2_PULLUP = 1;
 }
 
-void button_update(void) {
+void button_sample(void) {
     uint8_t raw = read_raw();
-    uint8_t held = g_held;
+    uint8_t held = stable;
     uint8_t i;
 
     for (i = 0; i < BUTTON_COUNT; i++) {
@@ -55,6 +56,17 @@ void button_update(void) {
         }
     }
 
+    pending |= (uint8_t)(held & ~stable);
+    stable = held;
+}
+
+void button_update(void) {
+    /* Preserve short presses that began and ended during the LCD transfer. */
+    uint16_t enabled = _T1IE;
+    _T1IE = 0;
+    uint8_t held = stable | pending;
+    pending = 0;
+    _T1IE = enabled;
     g_changed = held ^ g_held;
     g_held = held;
 }

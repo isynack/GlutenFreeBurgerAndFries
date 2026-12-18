@@ -88,6 +88,7 @@ typedef struct {
 typedef struct {
     ObjectState state;
     Collider collider;
+    enum { TERRAIN, PICKUP, BARRIER } kind; /* zero defaults to terrain */
 } Object;
 
 typedef struct {

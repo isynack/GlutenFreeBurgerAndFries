@@ -9,8 +9,10 @@ typedef struct {
 
 static const SoundDef k_sounds[] = {
     { 0,  0   }, /* SOUND_NONE */
-    { 10, 800 }, /* SFX_PISTOL */
-    { 5,  400 }  /* SFX_PICKUP */
+    [SFX_GROUND] = { 10, 800 },
+    [SFX_LOSE] = { 18, 2800 },
+    [SFX_COIN] = { 4, 800 },
+    [SFX_LEVEL] = { 8, 3200 } /* 400 ms rising jingle at 8 kHz */
 };
 #define SOUND_COUNT (uint8_t)(sizeof k_sounds / sizeof k_sounds[0])
 
@@ -19,6 +21,7 @@ typedef struct {
     uint8_t half_period;
     uint8_t count;
     uint8_t high;
+    uint8_t sound_id;
 } Channel;
 
 /* volatile: written by main code while read by ISR audio thread */
@@ -38,6 +41,7 @@ void core_audio_start(uint8_t channel, uint8_t sound_id) {
     if (sound_id >= SOUND_COUNT) sound_id = SOUND_NONE;
 
     c = &s_channels[channel];
+    c->sound_id    = sound_id;
     c->remaining   = k_sounds[sound_id].length;
     c->half_period = k_sounds[sound_id].half_period;
     c->count       = 0;
@@ -51,6 +55,14 @@ uint8_t core_audio_next_sample() {
     for (i = 0; i < AUDIO_CHANNELS; i++) {
         volatile Channel *c = &s_channels[i];
         if (c->remaining == 0u) continue;
+        if (c->sound_id == SFX_LEVEL) {
+            if (c->remaining == 2400u) c->half_period = 6;
+            if (c->remaining == 1600u) c->half_period = 4;
+        }
+        if (c->sound_id == SFX_LOSE && c->remaining == 1400u)
+            c->half_period = 32;
+        if (c->sound_id == SFX_COIN && c->remaining == 400u)
+            c->half_period = 3;
         c->remaining--;
         if (++c->count >= c->half_period) {
             c->count = 0;

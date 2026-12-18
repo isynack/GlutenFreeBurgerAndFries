@@ -31,6 +31,9 @@ typedef enum { BUTTON_B1, BUTTON_B2, BUTTON_COUNT } button_t;
  */
 void init_button(void);
 
+/* Timer1 samples the pins every 5 ms. Two matching reads debounce an edge. */
+void button_sample(void);
+
 /**
  * @brief Read and debounce all buttons.
  *

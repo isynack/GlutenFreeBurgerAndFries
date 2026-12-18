@@ -6,6 +6,8 @@
 #include <stdlib.h>
 
 #include "platform.h"
+#include "demo_course.h"
+#include "audio.h"
 
 #define WINDOW_SCALE 4
 
@@ -110,6 +112,33 @@ void platform_frame_end(void) {
     SDL_UpdateTexture(s_texture, NULL, pixels, SCREEN_WIDTH * sizeof(uint16_t));
     SDL_RenderClear(s_renderer);
     SDL_RenderTexture(s_renderer, s_texture, NULL, NULL);
+    const GameState *state = demo_state();
+    static char previous[160];
+    char title[160];
+    SDL_snprintf(title, sizeof title, "Coins %lu  |  Level %u  |  %s",
+                 (unsigned long)state->coins, (unsigned)state->progress.level,
+                 state->phase == GAME_RUNNING ? "C Coin   K Death   L Level   P Pause   Arrows Steer" :
+                 state->phase == GAME_PAUSED ? "Paused - P to resume" :
+                 state->phase == GAME_FALL ? "Fell - Space to restart" :
+                 state->phase == GAME_ERROR ? "Course error - Space to retry" :
+                 "Game over - Space to restart");
+    if (SDL_strcmp(previous, title)) {
+        SDL_SetWindowTitle(s_window, title);
+        SDL_strlcpy(previous, title, sizeof previous);
+    }
+    if (state->phase != GAME_RUNNING) {
+        SDL_FRect panel = { 8, 47, 144, 34 };
+        SDL_SetRenderDrawColor(s_renderer, 25, 12, 24, 255);
+        SDL_RenderFillRect(s_renderer, &panel);
+        SDL_SetRenderDrawColor(s_renderer, 255, 194, 80, 255);
+        if (state->phase == GAME_PAUSED) {
+            SDL_RenderDebugText(s_renderer, 56, 53, "PAUSED");
+            SDL_RenderDebugText(s_renderer, 36, 67, "P TO RESUME");
+        } else {
+            SDL_RenderDebugText(s_renderer, 44, 53, state->phase == GAME_ERROR ? "TRY AGAIN" : "GAME OVER");
+            SDL_RenderDebugText(s_renderer, 16, 67, "SPACE TO RESTART");
+        }
+    }
     SDL_RenderPresent(s_renderer);
 }
 
@@ -123,6 +152,15 @@ void platform_get_input(PlatformInput *input) {
 
     input->buttons = 0;
     while (SDL_PollEvent(&e)) {
+        if (e.type == SDL_EVENT_KEY_DOWN && !e.key.repeat) {
+            switch (e.key.scancode) {
+            case SDL_SCANCODE_C: demo_request(DEMO_COIN); break;
+            case SDL_SCANCODE_K: demo_request(DEMO_DEATH); break;
+            case SDL_SCANCODE_L: demo_request(DEMO_LEVEL); break;
+            case SDL_SCANCODE_SPACE: demo_request(DEMO_RESTART); break;
+            default: break;
+            }
+        }
         if (e.type == SDL_EVENT_QUIT) {
             input->buttons |= BTN_QUIT;
             return;
@@ -146,12 +184,21 @@ void platform_get_input(PlatformInput *input) {
 
     if (key[SDL_SCANCODE_LCTRL])
         input->buttons |= BTN_JUMP;
+    if (key[SDL_SCANCODE_P]) input->buttons |= BTN_PAUSE;
     if (key[SDL_SCANCODE_SPACE])
         input->buttons |= BTN_USE;
     if (key[SDL_SCANCODE_LALT])
         input->buttons |= BTN_STRAFE;
     if (key[SDL_SCANCODE_ESCAPE])
         input->buttons |= BTN_QUIT;
+}
+
+void platform_play_cue(GameCue cue) {
+    uint8_t sound = cue_sound(cue);
+    if (sound == SOUND_NONE) return;
+    SDL_Log("Effects DFPlayer /MP3/%04u.mp3 (%s)", (unsigned)cue,
+            cue == CUE_COIN ? "coin" : cue == CUE_DEATH ? "death" : "level up");
+    sound_play(sound);
 }
 
 void platform_play_sound(uint8_t channel, uint8_t sound_id) {

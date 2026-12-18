@@ -29,7 +29,15 @@ pic-clean:
 
 # Build, then program the PIC24 and release it from reset
 flash: pic
-    {{ipecmd}} -TP{{tool}} -P24FJ64GA002 -F{{pic24}}/build/xc16/gfbaf.hex -M -OL
+    #!/usr/bin/env bash
+    set -eu
+    hex="{{pic24}}/build/xc16/gfbaf.hex"
+    programmer="{{ipecmd}}"
+    if [[ ! -x "$programmer" ]] && command -v wslpath >/dev/null; then
+        programmer="/mnt/c/Program Files/Microchip/MPLABX/v6.35/mplab_platform/mplab_ipe/ipecmd.exe"
+        hex="$(wslpath -w "$hex")"
+    fi
+    "$programmer" -TP{{tool}} -P24FJ64GA002 "-F$hex" -OV -M -Y -OL
 
 # Test a specific test binary must be added to the CMakeLists.txt file in digital/
 test name:

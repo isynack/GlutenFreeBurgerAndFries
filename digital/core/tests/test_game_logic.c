@@ -20,25 +20,47 @@ static GameCue advance(int16_t steering) {
 }
 
 static ObjectRef contact(bool hazard) {
-    PhysicsObject o = {.object = {.state = GHOST,
-        .kind = hazard ? BARRIER : PICKUP,
-        .collider = {.type = SPHERE, .shape.sphere = {PX_TO_FP(2)}}},
+    PhysicsObject o = {
+        .object = {.state = GHOST,
+                   .kind = hazard ? BARRIER : PICKUP,
+                   .collider = {.type = SPHERE, .shape.sphere = {PX_TO_FP(2)}}},
         .body = {.position = {0, 0, PX_TO_FP(2)}}};
     return physics_spawn_object(&o).ref;
+}
+
+/* Follow the nearest pickup using the joystick's available steering speed. */
+static int16_t follow_trail(void) {
+    const PhysicsObject *ball = physics_get_player_by_ref(player);
+    const PhysicsObject *next = NULL;
+    for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
+        const PhysicsObject *o = physics_get_object_by_idx(i);
+        if (!o || o->object.kind != PICKUP || o->body.position.z < 0)
+            continue;
+        if (!next || o->body.position.z < next->body.position.z)
+            next = o;
+    }
+    if (!next)
+        return 0;
+    int dx = next->body.position.x - ball->body.position.x;
+    return dx > 27 ? 27 : dx < -27 ? -27 : (int16_t)dx;
 }
 
 int main(void) {
     reset();
     unsigned cues = 0;
     for (unsigned i = 1; i <= 1250; i++) {
-        GameCue cue = advance(0);
-        if (cue == CUE_COIN) ++cues;
+        GameCue cue = advance(follow_trail());
+        if (cue == CUE_COIN)
+            ++cues;
         assert(g.phase == GAME_RUNNING);
         assert((cue == CUE_LEVEL) == (i == 1250));
     }
-    assert(g.coins > 0 && g.coins == cues);
+    assert(g.coins > 0 && g.coins == cues + g.pending_coins);
     assert(physics_get_scroll_speed() == 72);
-    for (unsigned i = 0; i < 100; i++) advance(32);
+    /* Start clear of the previous row when testing a fall. */
+    reset();
+    for (unsigned i = 0; i < 100; i++)
+        advance(32);
     assert(g.phase == GAME_FALL && physics_get_scroll_speed() == 0);
     uint32_t final_score = g.coins;
     assert(game_step(&g, 1, true, false) == CUE_NONE && g.coins == final_score);
@@ -50,7 +72,8 @@ int main(void) {
     assert(!physics_get_object_by_ref(a) && !physics_get_object_by_ref(b));
     cues = 0;
     for (unsigned i = 0; i < 40; i++)
-        if (advance(0) == CUE_COIN) ++cues;
+        if (advance(0) == CUE_COIN)
+            ++cues;
     assert(cues == 2 && g.coins == 2);
     for (unsigned i = 0; i < 2; i++) {
         reset();

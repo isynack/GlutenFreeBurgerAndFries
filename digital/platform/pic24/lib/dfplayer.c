@@ -1,7 +1,7 @@
+#include "dfplayer.h"
 #include "clock.h"
 #include <libpic30.h>
 #include <xc.h>
-#include "dfplayer.h"
 
 /* Both players use 9600 8N1. The final byte before 0xef is the low
  * checksum byte. UART2 sends one complete MP3-folder command per cue. */
@@ -10,8 +10,8 @@ static volatile uint8_t cursor = 10;
 static GameCue waiting;
 
 void dfplayer_effect(GameCue cue) {
-    if (cue == CUE_DEATH || (cue == CUE_LEVEL && waiting != CUE_DEATH)
-        || waiting == CUE_NONE)
+    if (cue == CUE_DEATH || (cue == CUE_LEVEL && waiting != CUE_DEATH) ||
+        waiting == CUE_NONE)
         waiting = cue;
 }
 
@@ -33,7 +33,8 @@ void __attribute__((interrupt, no_auto_psv)) _U2TXInterrupt(void) {
     _U2TXIF = 0;
     while (cursor < sizeof packet && !U2STAbits.UTXBF)
         U2TXREG = packet[cursor++];
-    if (cursor == sizeof packet) _U2TXIE = 0;
+    if (cursor == sizeof packet)
+        _U2TXIE = 0;
 }
 
 typedef struct {
@@ -41,7 +42,8 @@ typedef struct {
 } Receiver;
 
 static Receiver music_rx, effects_rx;
-volatile uint16_t music_track = 1, music_count, music_finished, effects_finished;
+volatile uint16_t music_track = 1, music_count, music_finished,
+                  effects_finished;
 volatile uint16_t music_error, effects_error;
 static volatile uint16_t finish_guard;
 static volatile uint16_t next_command;
@@ -49,10 +51,12 @@ static uint16_t query_delay;
 
 static void send_byte(unsigned char uart, unsigned char value) {
     if (uart == 1) {
-        while (U1STAbits.UTXBF) {}
+        while (U1STAbits.UTXBF) {
+        }
         U1TXREG = value;
     } else {
-        while (U2STAbits.UTXBF) {}
+        while (U2STAbits.UTXBF) {
+        }
         U2TXREG = value;
     }
 }
@@ -60,20 +64,27 @@ static void send_byte(unsigned char uart, unsigned char value) {
 static void command(unsigned char uart, unsigned char cmd, uint16_t value) {
     unsigned char hi = value >> 8, lo = value & 255;
     uint16_t sum = 0u - (0xffu + 6u + cmd + hi + lo);
-    unsigned char packet[] = {0x7e, 0xff, 6, cmd, 0, hi, lo, sum >> 8, sum & 255, 0xef};
-    for (unsigned i = 0; i < sizeof packet; ++i) send_byte(uart, packet[i]);
+    unsigned char packet[] = {0x7e, 0xff, 6,        cmd,       0,
+                              hi,   lo,   sum >> 8, sum & 255, 0xef};
+    for (unsigned i = 0; i < sizeof packet; ++i)
+        send_byte(uart, packet[i]);
 }
 
 static void handle_reply(Receiver *rx, unsigned char cmd, uint16_t value) {
     if (rx == &effects_rx) {
-        if (cmd == 0x3d) ++effects_finished;
-        if (cmd == 0x40) effects_error = value;
+        if (cmd == 0x3d)
+            ++effects_finished;
+        if (cmd == 0x40)
+            effects_error = value;
         return;
     }
-    if (cmd == 0x40) music_error = value;
+    if (cmd == 0x40)
+        music_error = value;
     // The music card should contain only consecutive /MP3/NNNN.mp3 files.
-    if (cmd == 0x48 && value && value <= 3000) music_count = value;
-    if (cmd != 0x3d || finish_guard) return;
+    if (cmd == 0x48 && value && value <= 3000)
+        music_count = value;
+    if (cmd != 0x3d || finish_guard)
+        return;
     ++music_finished;
     finish_guard = 500; // Some players report the same finish twice.
     if (music_count) {
@@ -87,11 +98,14 @@ static void handle_reply(Receiver *rx, unsigned char cmd, uint16_t value) {
 
 static void receive_byte(Receiver *rx, unsigned char b) {
     unsigned char *p = rx->data;
-    if (!rx->used && b != 0x7e) return;
+    if (!rx->used && b != 0x7e)
+        return;
     p[rx->used++] = b;
-    if (rx->used < sizeof rx->data) return;
+    if (rx->used < sizeof rx->data)
+        return;
     uint16_t sum = ((uint16_t)p[7] << 8) | p[8];
-    for (unsigned i = 1; i <= 6; ++i) sum += p[i];
+    for (unsigned i = 1; i <= 6; ++i)
+        sum += p[i];
     if (p[1] == 0xff && p[2] == 6 && !sum && b == 0xef) {
         rx->used = 0;
         handle_reply(rx, p[3], ((uint16_t)p[5] << 8) | p[6]);
@@ -99,24 +113,33 @@ static void receive_byte(Receiver *rx, unsigned char b) {
     }
     // Preserve a partial packet after noise or a dropped byte.
     unsigned start = 1;
-    while (start < 10 && p[start] != 0x7e) ++start;
+    while (start < 10 && p[start] != 0x7e)
+        ++start;
     rx->used = 0;
-    while (start < 10) p[rx->used++] = p[start++];
+    while (start < 10)
+        p[rx->used++] = p[start++];
 }
-
 
 // A full reply is longer than the UART FIFO. Drain it even during LCD draws.
 // Only the foreground sends commands.
 void __attribute__((interrupt, no_auto_psv)) _U1RXInterrupt(void) {
     _U1RXIF = 0;
-    if (U1STAbits.OERR) { U1STAbits.OERR = 0; music_rx.used = 0; }
-    while (U1STAbits.URXDA) receive_byte(&music_rx, U1RXREG);
+    if (U1STAbits.OERR) {
+        U1STAbits.OERR = 0;
+        music_rx.used = 0;
+    }
+    while (U1STAbits.URXDA)
+        receive_byte(&music_rx, U1RXREG);
 }
 
 void __attribute__((interrupt, no_auto_psv)) _U2RXInterrupt(void) {
     _U2RXIF = 0;
-    if (U2STAbits.OERR) { U2STAbits.OERR = 0; effects_rx.used = 0; }
-    while (U2STAbits.URXDA) receive_byte(&effects_rx, U2RXREG);
+    if (U2STAbits.OERR) {
+        U2STAbits.OERR = 0;
+        effects_rx.used = 0;
+    }
+    while (U2STAbits.URXDA)
+        receive_byte(&effects_rx, U2RXREG);
 }
 
 void dfplayer_init(void) {
@@ -126,10 +149,10 @@ void dfplayer_init(void) {
     TRISBbits.TRISB14 = TRISBbits.TRISB2 = 0;
     TRISBbits.TRISB15 = TRISBbits.TRISB3 = 1;
     __builtin_write_OSCCONL(OSCCON & 0xbf);
-    RPOR7bits.RP14R = 3;       // 25 -> music RX
-    RPINR18bits.U1RXR = 15;    // 26 <- music TX
-    RPOR1bits.RP2R = 5;        // 6 -> effects RX
-    RPINR19bits.U2RXR = 3;     // 7 <- effects TX
+    RPOR7bits.RP14R = 3;    // 25 -> music RX
+    RPINR18bits.U1RXR = 15; // 26 <- music TX
+    RPOR1bits.RP2R = 5;     // 6 -> effects RX
+    RPINR19bits.U2RXR = 3;  // 7 <- effects TX
     __builtin_write_OSCCONL(OSCCON | 0x40);
 
     U1MODE = U2MODE = 0;
@@ -141,8 +164,8 @@ void dfplayer_init(void) {
     U1STAbits.UTXEN = U2STAbits.UTXEN = 1;
 
     __delay_ms(3000);
-    command(1, 0x06, 30);
-    command(2, 0x06, 18);
+    command(1, 0x06, 15);
+    command(2, 0x06, 12);
     __delay_ms(100);
     command(1, 0x07, 1);
     __delay_ms(100);
@@ -156,13 +179,15 @@ void dfplayer_service(uint16_t elapsed_ms) {
     next_command = 0;
     uint16_t track = music_track;
     if (!cmd)
-        finish_guard = elapsed_ms >= finish_guard ? 0 : finish_guard - elapsed_ms;
+        finish_guard =
+            elapsed_ms >= finish_guard ? 0 : finish_guard - elapsed_ms;
     _U1RXIE = 1;
     if (cmd) {
         command(1, cmd, track);
     } else if (query_delay) {
         query_delay = elapsed_ms >= query_delay ? 0 : query_delay - elapsed_ms;
-        if (!query_delay) command(1, 0x48, 0);
+        if (!query_delay)
+            command(1, 0x48, 0);
     }
     effects_service();
 }

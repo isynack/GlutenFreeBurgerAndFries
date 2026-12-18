@@ -1,7 +1,7 @@
 #include "audio.h"
 #include "collision.h"
-#include "fp_math.h"
 #include "demo_course.h"
+#include "fp_math.h"
 #include "physics.h"
 #include "platform.h"
 #include "raster.h"
@@ -53,23 +53,21 @@ static uint32_t s_tick_accumulator;
 static uint16_t s_prev_buttons;
 
 /* Positions use the same 64 units per world pixel as the physics engine.
- * The demo spawns one target at a time. Keep the other mesh hidden. */
-enum { BALL, COIN, BARRIER_MODEL, MODEL_COUNT };
+ * Each active barrier needs its own transform, sharing one box mesh. */
+enum { BALL, COIN, BARRIER_MODEL = COIN + 6, MODEL_COUNT = BARRIER_MODEL + 2 };
 static S3L_Scene scene;
 static S3L_Model3D models[MODEL_COUNT];
-static const S3L_Unit ball_vertices[] = { ICOSPHERE_VERTICES(384L) };
-static const S3L_Index ball_faces[] = { ICOSPHERE_TRIANGLES };
-static const S3L_Unit box_vertices[] = { S3L_CUBE_VERTICES(384L) };
-static const S3L_Index box_faces[] = { S3L_CUBE_TRIANGLES };
-#define RING(z) 192,0,z, 136,136,z, 0,192,z, -136,136,z, -192,0,z, -136,-136,z, 0,-192,z, 136,-136,z
-static const S3L_Unit coin_vertices[] = { RING(-38), RING(38) };
-#define EDGE(i,j) i,j,j+8, i,j+8,i+8
-static const S3L_Index coin_faces[] = {
-    0,1,2, 0,2,3, 0,3,4, 0,4,5, 0,5,6, 0,6,7,
-    8,10,9, 8,11,10, 8,12,11, 8,13,12, 8,14,13, 8,15,14,
-    EDGE(0,1), EDGE(1,2), EDGE(2,3), EDGE(3,4),
-    EDGE(4,5), EDGE(5,6), EDGE(6,7), EDGE(7,0)
-};
+static const S3L_Unit ball_vertices[] = {ICOSPHERE_VERTICES(384L)};
+static const S3L_Index ball_faces[] = {ICOSPHERE_TRIANGLES};
+static const S3L_Unit box_vertices[] = {S3L_CUBE_VERTICES(384L)};
+static const S3L_Index box_faces[] = {S3L_CUBE_TRIANGLES};
+/* Six triangles per coin keep the full trail within the PIC row rasterizer's
+ * 64 triangle budget. A gentle yaw keeps the gold faces readable. */
+static const S3L_Unit coin_vertices[] = {
+    192,  0, 0, 136,  136,  0, 0, 192,  0, -136, 136,  0,
+    -192, 0, 0, -136, -136, 0, 0, -192, 0, 136,  -136, 0};
+static const S3L_Index coin_faces[] = {0, 1, 2, 0, 2, 3, 0, 3, 4,
+                                       0, 4, 5, 0, 5, 6, 0, 6, 7};
 static uint16_t distance_fp;
 static PlayerRef player_ref;
 
@@ -90,8 +88,12 @@ void init_core(void) {
     s_prev_buttons = 0;
     start_run();
     S3L_model3DInit(ball_vertices, 12, ball_faces, 20, &models[BALL]);
-    S3L_model3DInit(coin_vertices, 16, coin_faces, 28, &models[COIN]);
-    S3L_model3DInit(box_vertices, 8, box_faces, 12, &models[BARRIER_MODEL]);
+    for (unsigned i = COIN; i < BARRIER_MODEL; ++i) {
+        S3L_model3DInit(coin_vertices, 8, coin_faces, 6, &models[i]);
+        models[i].config.backfaceCulling = 0;
+    }
+    for (unsigned i = BARRIER_MODEL; i < MODEL_COUNT; ++i)
+        S3L_model3DInit(box_vertices, 8, box_faces, 12, &models[i]);
     S3L_sceneInit(models, MODEL_COUNT, &scene);
     scene.camera.focalLength = FOCAL * S3L_F / (SCREEN_WIDTH / 2);
     scene.camera.transform.translation.y = PX_TO_FP(CAMERA_HEIGHT - 3);
@@ -102,8 +104,23 @@ void init_core(void) {
 static void game_tick(const PlatformInput *in) {
     unsigned actions = requests;
     requests = 0;
-    if (game.phase != GAME_RUNNING) return;
-    int16_t steering = in->l_stick_x < 384u ? -32 : (in->l_stick_x > 640u ? 32 : 0);
+    if (game.phase != GAME_RUNNING)
+        return;
+    // int16_t steering = in->l_stick_x < 384u ? -32 : (in->l_stick_x > 640u ?
+    // 32 : 0);
+    // stick x 0 -> 1024 middle 512
+    // 448 - 576 as deadband
+
+    int16_t steering = 0;
+    int16_t x = (int16_t)in->l_stick_x;
+    // If x less than deadband, subtracting deadband makes it negative, so we
+    // steer the other way
+    if (x < 448) {
+        steering = (x - 448) >> 4;
+    } else if (x > 576) {
+        steering = (x - 576) >> 4;
+    }
+    steering = -steering;
     if (!demo_prepare(player_ref, steering)) {
         game.phase = GAME_ERROR;
         physics_set_scroll_speed(0);
@@ -111,10 +128,13 @@ static void game_tick(const PlatformInput *in) {
     }
     distance_fp = (uint16_t)(distance_fp + (uint16_t)game.progress.speed);
     tick_physics();
-    if (actions & DEMO_LEVEL) game.progress.ticks = LEVEL_TICKS - 1u;
-    GameCue cue = game_after_physics_with_events(&game, player_ref, PX_TO_FP(16),
-            (actions & DEMO_COIN) != 0, (actions & DEMO_DEATH) != 0);
-    if (cue != CUE_NONE) platform_play_cue(cue);
+    if (actions & DEMO_LEVEL)
+        game.progress.ticks = LEVEL_TICKS - 1u;
+    GameCue cue = game_after_physics_with_events(
+        &game, player_ref, PX_TO_FP(16), (actions & DEMO_COIN) != 0,
+        (actions & DEMO_DEATH) != 0);
+    if (cue != CUE_NONE)
+        platform_play_cue(cue);
 }
 static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return rgb888_to_rgb_565(r, g, b);
@@ -125,14 +145,20 @@ static uint16_t shade(S3L_Index model, S3L_Index tri) {
     if (model == BALL) {
         /* Alternating facets make rotation readable at this resolution. */
         uint8_t facet = (uint8_t)(tri % 5);
-        if (facet == 0) return rgb(222, 255, 255);
+        if (facet == 0)
+            return rgb(222, 255, 255);
         return rgb(30, (uint8_t)(80 + facet * 36), 250);
     }
-    if (model == COIN)
-        return tri >= 12 ? rgb(221, 108, 12) : rgb(255, 218, 52);
+    if (model < BARRIER_MODEL) {
+        if (tri < 2)
+            return rgb(255, 246, 144);
+        return tri >= 4 ? rgb(245, 145, 12) : rgb(255, 208, 32);
+    }
     unsigned face = tri / 2u;
-    if (face == 4) return rgb(255, 138, 105);
-    if (face == 0) return rgb(255, 49, 74);
+    if (face == 4)
+        return rgb(255, 138, 105);
+    if (face == 0)
+        return rgb(255, 49, 74);
     return rgb(153, 26, 64);
 }
 
@@ -180,7 +206,8 @@ static void road_row(uint8_t y, uint16_t *line) {
         if (width > 0) {
             int32_t z = CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
             if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
-                shadow = center + (int)((int32_t)ball->body.position.x * width / (ROAD_HALF * FP_SCALE));
+                shadow = center + (int)((int32_t)ball->body.position.x * width /
+                                        (ROAD_HALF * FP_SCALE));
             stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
         }
     }
@@ -194,13 +221,17 @@ static void road_row(uint8_t y, uint16_t *line) {
                 int ridge = abs((int)((x + 4u) % 32u) - 16);
                 if ((int)y < 24 + ridge / 2)
                     line[x] = rgb(255, 124, 108);
-                else line[x] = rgb((uint8_t)(102 - y), 35, 97);
-            } else line[x] = rgb(19, 18, 46);
+                else
+                    line[x] = rgb((uint8_t)(102 - y), 35, 97);
+            } else
+                line[x] = rgb(19, 18, 46);
         } else if (abs((int)x - shadow) <= width / 8) {
             line[x] = rgb(16, 22, 48);
         } else if (dx >= width - edge) {
-            if (stripe < 8) line[x] = rgb(255, 85, 137);
-            else line[x] = rgb(255, 197, 148);
+            if (stripe < 8)
+                line[x] = rgb(255, 85, 137);
+            else
+                line[x] = rgb(255, 197, 148);
         } else if (stripe == 0 || dx == width / 2) {
             line[x] = rgb(68, 104, 152);
         } else {
@@ -212,6 +243,18 @@ static void road_row(uint8_t y, uint16_t *line) {
 /* Raster overlay: HUD over the models */
 static void overlay_row(uint8_t y, uint16_t *line) {
     demo_overlay_row(&game, y, line);
+    /* Death: whole frame turns to an inverted black and white negative. */
+    if (game.phase == GAME_BARRIER || game.phase == GAME_FALL) {
+        for (uint16_t x = 0; x < SCREEN_WIDTH; ++x) {
+            uint16_t c = line[x];
+            uint8_t r = (uint8_t)((c >> 8) & 0xF8);
+            uint8_t g = (uint8_t)((c >> 3) & 0xFC);
+            uint8_t b = (uint8_t)((c << 3) & 0xF8);
+            uint8_t inv = (uint8_t)(255u - ((r + 2u * g + b) >> 2));
+            line[x] = rgb(inv, inv, inv);
+        }
+        demo_game_over_row(y, line);
+    }
 }
 
 static void place(unsigned index, const PhysicsObject *obj) {
@@ -224,19 +267,27 @@ static void place(unsigned index, const PhysicsObject *obj) {
 
 static void render_frame(void) {
     const PhysicsObject *ball = physics_get_player_by_ref(player_ref);
-    for (unsigned i = 0; i < MODEL_COUNT; ++i) models[i].config.visible = 0;
+    for (unsigned i = 0; i < MODEL_COUNT; ++i)
+        models[i].config.visible = 0;
     if (ball) {
         place(BALL, ball);
         models[BALL].transform.rotation.x = (distance_fp * 512L / 1206) % S3L_F;
         models[BALL].transform.rotation.z = -ball->body.position.x / 2;
     }
+    unsigned coin = COIN, barrier = BARRIER_MODEL;
     for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
         const PhysicsObject *obj = physics_get_object_by_idx(i);
-        if (!obj) continue;
-        if (obj->object.kind == PICKUP) place(COIN, obj);
-        if (obj->object.kind == BARRIER) place(BARRIER_MODEL, obj);
+        if (!obj)
+            continue;
+        if (obj->object.kind == PICKUP && coin < BARRIER_MODEL) {
+            place(coin, obj);
+            models[coin].transform.rotation.y =
+                S3L_sin(obj->body.position.z / 8) / 10;
+            ++coin;
+        }
+        if (obj->object.kind == BARRIER && barrier < MODEL_COUNT)
+            place(barrier++, obj);
     }
-    models[COIN].transform.rotation.y = (distance_fp / 8u) % S3L_F;
     S3L_newFrame();
 
     platform_frame_begin();
@@ -261,7 +312,8 @@ uint8_t core_frame(void) {
     /* Read button edges once per frame. A frame can contain zero or many
      * simulation ticks, so handling pause in game_tick could miss a tap. */
     platform_get_input(&in);
-    if (in.buttons & BTN_QUIT) return 0;
+    if (in.buttons & BTN_QUIT)
+        return 0;
     uint16_t pressed = (uint16_t)(in.buttons & ~s_prev_buttons);
     s_prev_buttons = in.buttons;
     if ((pressed & BTN_PAUSE) &&
@@ -273,7 +325,8 @@ uint8_t core_frame(void) {
     }
     if (game.phase != GAME_RUNNING) {
         if (game.phase != GAME_PAUSED &&
-            ((pressed & BTN_USE) || (requests & DEMO_RESTART))) start_run();
+            ((pressed & BTN_USE) || (requests & DEMO_RESTART)))
+            start_run();
         requests = 0;
         s_tick_accumulator = 0;
     } else {

@@ -123,8 +123,8 @@ static uint16_t stick_value(int16_t offset) {
 void platform_get_input(PlatformInput *input) {
 
     *input = (PlatformInput){0};
-    input->l_stick_x = stick_value(joystick_x());
-    input->l_stick_y = stick_value(joystick_y());
+    input->l_stick_y = stick_value(joystick_x());
+    input->l_stick_x = stick_value(joystick_y());
 
     // There is no right stick
     // input->r_stick_x = 0;

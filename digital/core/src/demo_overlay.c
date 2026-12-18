@@ -35,5 +35,22 @@ void demo_overlay_row(const GameState *game, uint8_t y, uint16_t *line) {
     if (game->phase == GAME_PAUSED) {
         glyph(y, line, 71, 35, 066666, 240);
         glyph(y, line, 81, 35, 066666, 240);
-    } else if (game->phase != GAME_RUNNING) glyph(y, line, 77, 36, 055255, 30);
+    }
+}
+
+/* Big red GAME OVER, drawn after the death inversion so it stays red.
+ * Each dot is 4x4 pixels: letters are 12x20 at a 16 px pitch. */
+void demo_game_over_row(uint8_t y, uint16_t *line) {
+    static const uint16_t text[] = {074557, 075755, 057755, 074747, 0,
+                                    075557, 055552, 074747, 075655};
+    enum { DOT = 4, TOP = 54, LEFT = 10, PITCH = 16 };
+    if (y < TOP || y >= TOP + 5 * DOT)
+        return;
+    uint16_t row = (uint16_t)((y - TOP) / DOT);
+    uint16_t red = rgb888_to_rgb_565(0, 0, 255); /* panel shows R and B swapped */
+    for (uint16_t i = 0; i < sizeof text / sizeof text[0]; ++i)
+        for (uint16_t col = 0; col < 3; ++col)
+            if (text[i] & (1u << (14u - (row * 3u + col))))
+                for (uint16_t k = 0; k < DOT; ++k)
+                    line[LEFT + PITCH * i + DOT * col + k] = red;
 }

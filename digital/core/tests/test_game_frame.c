@@ -1,7 +1,7 @@
-#include "platform.h"
 #include "audio.h"
 #include "demo_course.h"
 #include "physics.h"
+#include "platform.h"
 #include <assert.h>
 #include <stdio.h>
 
@@ -14,7 +14,8 @@ uint16_t platform_get_ticks(void) { return clock_ms; }
 void platform_get_input(PlatformInput *input) { *input = controls; }
 void platform_frame_end(void) {}
 void platform_frame_begin(void) { pixels = ball_pixels = ball_x = 0; }
-void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1, const uint16_t *line) {
+void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
+                       const uint16_t *line) {
     assert(x0 <= x1 && x1 < SCREEN_WIDTH && y < SCREEN_HEIGHT);
     for (unsigned x = x0; x <= x1; ++x) {
         /* Ball facets are r 30, b 250: 3 and 31 in RGB565. */
@@ -25,9 +26,7 @@ void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1, const uint16_t *line) 
         ++pixels;
     }
 }
-void platform_play_cue(GameCue cue) {
-    sound_play(cue_sound(cue));
-}
+void platform_play_cue(GameCue cue) { sound_play(cue_sound(cue)); }
 void platform_play_sound(uint8_t channel, uint8_t id) {
     assert(channel < AUDIO_CHANNELS && id < 5);
     ++sounds[id];
@@ -50,12 +49,19 @@ int main(void) {
     controls.buttons = 0;
     frames(1);
     assert(demo_state()->phase == GAME_PAUSED && demo_state()->coins == 0);
-    assert(demo_state()->progress.ticks == 0 && demo_state()->progress.level == 1);
+    assert(demo_state()->progress.ticks == 0 &&
+           demo_state()->progress.level == 1);
     controls.buttons = BTN_PAUSE;
     frames(1);
-    assert(demo_state()->phase == GAME_RUNNING && demo_state()->progress.ticks == 0);
+    assert(demo_state()->phase == GAME_RUNNING &&
+           demo_state()->progress.ticks == 0);
     controls.buttons = 0;
-    frames(125);
+    /* A random barrier may block the center before the level ends. */
+    frames(3);
+    demo_request(DEMO_COIN);
+    frames(1);
+    demo_request(DEMO_LEVEL);
+    frames(1);
     assert(sounds[SFX_COIN] && sounds[SFX_LEVEL] == 1);
     controls.l_stick_x = STICK_MAX;
     controls.buttons = BTN_USE;
@@ -77,7 +83,8 @@ int main(void) {
     assert(physics_get_scroll_speed() == LEVEL_BASE_SPEED + LEVEL_SPEED_STEP);
     demo_request(DEMO_DEATH);
     frames(1);
-    assert(demo_state()->phase == GAME_BARRIER && physics_get_scroll_speed() == 0);
+    assert(demo_state()->phase == GAME_BARRIER &&
+           physics_get_scroll_speed() == 0);
     demo_request(DEMO_COIN);
     demo_request(DEMO_LEVEL);
     frames(1);
@@ -90,6 +97,6 @@ int main(void) {
     unsigned center = ball_x / ball_pixels;
     controls.l_stick_x = STICK_MAX;
     frames(1);
-    assert(ball_pixels > 0 && ball_x / ball_pixels > center);
+    assert(ball_pixels > 0 && ball_x / ball_pixels < center);
     puts("frame integration passed");
 }

@@ -135,6 +135,8 @@ static void game_tick(const PlatformInput *in) {
         (actions & DEMO_DEATH) != 0);
     if (cue != CUE_NONE)
         platform_play_cue(cue);
+    if (cue == CUE_DEATH)
+        platform_music(false);
 }
 static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return rgb888_to_rgb_565(r, g, b);
@@ -325,8 +327,10 @@ uint8_t core_frame(void) {
     }
     if (game.phase != GAME_RUNNING) {
         if (game.phase != GAME_PAUSED &&
-            ((pressed & BTN_USE) || (requests & DEMO_RESTART)))
+            ((pressed & BTN_USE) || (requests & DEMO_RESTART))) {
             start_run();
+            platform_music(true);
+        }
         requests = 0;
         s_tick_accumulator = 0;
     } else {

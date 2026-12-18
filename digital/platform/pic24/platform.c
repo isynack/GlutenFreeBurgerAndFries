@@ -155,6 +155,13 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id) {
     }
 }
 
+void platform_music(bool play) {
+    if (play)
+        dfplayer_music_restart();
+    else
+        dfplayer_music_stop();
+}
+
 /* Both UARTs carry DFPlayer binary packets. Inspect the latest message in
  * MPLAB Watches without injecting diagnostic bytes into the soundtrack. */
 volatile char platform_debug_line[64];

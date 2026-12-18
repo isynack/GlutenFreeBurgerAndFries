@@ -15,4 +15,9 @@ void dfplayer_service(uint16_t elapsed_ms);
 /* Queue a foreground request. Death takes priority over level and coin.
  * Effects card files 0001, 0002, 0003 are coin, death, level respectively. */
 void dfplayer_effect(GameCue cue);
+
+/* Foreground requests for the music card. Stop pauses it until restart, and
+ * restart plays track 1 again. Both are sent by the next dfplayer_service(). */
+void dfplayer_music_stop(void);
+void dfplayer_music_restart(void);
 #endif

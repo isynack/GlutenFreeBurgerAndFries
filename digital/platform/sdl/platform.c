@@ -224,4 +224,8 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id) {
     SDL_UnlockAudioStream(s_audio);
 }
 
+void platform_music(bool play) {
+    SDL_Log("Music DFPlayer %s", play ? "restart" : "stop");
+}
+
 void platform_puts(const char *s) { puts(s); }

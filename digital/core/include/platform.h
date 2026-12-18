@@ -7,6 +7,7 @@
 #ifndef PLATFORM_H
 #define PLATFORM_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 /* Constants */
@@ -101,6 +102,12 @@ void platform_get_input(PlatformInput *input);
  * @param sound_id Sound to play, or SOUND_NONE to stop the channel
  */
 void platform_play_sound(uint8_t channel, uint8_t sound_id);
+
+/**
+ * Stop the background music, or restart it from the first track.
+ * Called on death (false) and when the run restarts (true).
+ */
+void platform_music(bool play);
 
 /**
  * Initialize the game core.

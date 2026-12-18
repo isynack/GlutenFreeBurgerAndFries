@@ -149,4 +149,11 @@ static inline uint16_t rgb888_to_rgb_565(uint8_t r, uint8_t g, uint8_t b) {
             (uint16_t)(b & 0xF8) >> 3); // top 5 bits of b -> bits 4..0
 }
 
+/**
+ * Send null-terminated string over platform debug interface
+ *
+ * @param s String to send.
+ */
+void platform_puts(const char *s);
+
 #endif /* PLATFORM_H */

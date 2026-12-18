@@ -190,15 +190,22 @@ static void draw_span(const Tri *t, int16_t y, int16_t *x0, int16_t *x1) {
         *x1 = end;
 }
 
-void raster_end(void) {
+void raster_end(RasterRowFn background, RasterRowFn overlay) {
     int16_t y, x, x0, x1, send0, send1;
     uint8_t i;
     uint8_t drawn; // row has triangle, depth line is valid
+    uint8_t full = background || overlay; // send every row in full
 
     for (y = 0; y < HEIGHT; y++) {
         x0 = WIDTH; // empty
         x1 = 0;
         drawn = 0;
+
+        if (background)
+            background((uint8_t)y, s_line);
+        else if (full)
+            for (x = 0; x < WIDTH; x++)
+                s_line[x] = RASTER_BG_COLOR;
 
         for (i = 0; i < s_count; i++) {
             const Tri *t = &s_tris[i];
@@ -211,6 +218,16 @@ void raster_end(void) {
                 drawn = 1;
             }
             draw_span(t, y, &x0, &x1);
+        }
+
+        if (full) {
+            if (overlay)
+                overlay((uint8_t)y, s_line);
+            // a later frame without background erases the whole row
+            s_prev_x0[y] = 0;
+            s_prev_x1[y] = (uint8_t)WIDTH;
+            platform_draw_row((uint8_t)y, 0, (uint8_t)(WIDTH - 1), s_line);
+            continue;
         }
 
         // send union of this frame's and last frame's covered columns

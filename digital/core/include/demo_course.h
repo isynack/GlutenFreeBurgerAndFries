@@ -7,5 +7,6 @@ void demo_request(DemoAction action);
 const GameState *demo_state(void);
 bool demo_start(PlayerRef *player);
 bool demo_prepare(PlayerRef player, int16_t steering);
-void demo_overlay(const GameState *game);
+/* HUD for raster_end(): draws row y of the overlay into line */
+void demo_overlay_row(const GameState *game, uint8_t y, uint16_t *line);
 #endif

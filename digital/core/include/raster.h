@@ -42,11 +42,27 @@ void raster_begin(void);
 void raster_add(const RasterTri *t);
 
 /*
- * Rasterize all triangles and send the changed part of each row with
- * platform_draw_row(). Pixels drawn last frame but not this frame are sent as
- * RASTER_BG_COLOR. This way the screen never needs a separate clear!
+ * Draws into one row.
+ *
+ * @param y Row (0 .. SCREEN_HEIGHT - 1)
+ * @param line Row of SCREEN_WIDTH RGB565 pixels to draw into
  */
-void raster_end(void);
+typedef void (*RasterRowFn)(uint8_t y, uint16_t *line);
+
+/*
+ * Rasterize all triangles and send each row with platform_draw_row().
+ *
+ * Without a background or overlay only the changed part of each row is sent.
+ * Pixels drawn last frame but not this frame are sent as RASTER_BG_COLOR.
+ * This way the screen never needs a separate clear!
+ *
+ * With either one every row is sent in full, as both may change any pixel.
+ *
+ * @param background Fills the whole row behind the triangles, NULL for
+ * RASTER_BG_COLOR
+ * @param overlay Draws over the triangles, NULL for none
+ */
+void raster_end(RasterRowFn background, RasterRowFn overlay);
 
 /*
  * Debugging

@@ -25,39 +25,17 @@
 
 /*
  * Frame stats:
- * Totals over the current report period printed w/UART once per second.
+ * Totals over the current report period, published once per second.
  * Phases are split at the frame hooks:
  *   logic  previous frame_end -> frame_begin  (input, game ticks)
  *   draw   frame_begin        -> frame_end    (projection, raster, row SPI)
  * Times are in whole ms from time_millis(), per-second totals average out.
  *
- * Pixel run:
- * No framebuffer bc it cannot fit in 8 KB RAM
- * Pixels go straight to the LCD!
- * A pixel right of the previous one is added to the open window,
- * otherwise a new window opens
- * from that pixel to the end of the row.
+ * UART1 and UART2 belong to the DFPlayers. Inspect frame_stats in MPLAB
+ * Watches. Rates and per-frame averages are in hundredths.
  */
-static bool g_run_open;
-static uint8_t g_run_x0;         // first pixel of the open run
-static uint8_t g_run_x, g_run_y; // next pixel position in the open run
-
-/*
- * Dirty area:
- * Bounding box of every run drawn since the last clear.
- * Clearing only this box instead of the full screen saves SPI time,
- * a full clear is 41 ms at 8 MHz.
- * Starts as the full screen since LCD RAM holds noise after init.
- */
-static bool g_dirty = true;
-static uint8_t g_dirty_x0 = 0, g_dirty_y0 = 0;
-static uint8_t g_dirty_x1 = LCD_WIDTH - 1, g_dirty_y1 = LCD_HEIGHT - 1;
-
-/* UART1 and UART2 belong to the DFPlayers. Inspect frame_stats in MPLAB
- * Watches. Rates and per-frame averages are in hundredths, as in the
- * serial report. The full-screen runway skips the optional clear phase. */
 typedef struct {
-    uint32_t fps, windows, pixels, logic_ms, clear_ms, draw_ms, total_ms;
+    uint32_t fps, windows, pixels, logic_ms, draw_ms, total_ms;
 } FrameStats;
 volatile FrameStats frame_stats;
 #define STATS_PERIOD_MS 1000UL
@@ -86,10 +64,8 @@ static void stat_report(void) {
     frame_stats.windows = stat_avg(g_stat_windows);
     frame_stats.pixels = stat_avg(g_stat_pixels);
     frame_stats.logic_ms = stat_avg(g_stat_logic_ms);
-    frame_stats.clear_ms = stat_avg(g_stat_clear_ms);
     frame_stats.draw_ms = stat_avg(g_stat_draw_ms);
-    frame_stats.total_ms =
-        stat_avg(g_stat_logic_ms + g_stat_clear_ms + g_stat_draw_ms);
+    frame_stats.total_ms = stat_avg(g_stat_logic_ms + g_stat_draw_ms);
 
     g_stat_frames = 0;
     g_stat_windows = 0;
@@ -121,19 +97,6 @@ void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
 
     g_stat_windows++;
     g_stat_pixels += w;
-    g_stat_pixels++;
-}
-
-void platform_clear_screen() {
-    end_run();
-    if (!g_dirty)
-        return; // nothing drawn since the last clear
-
-    lcd_fill_rect(g_dirty_x0, g_dirty_y0,
-                  (uint8_t)(g_dirty_x1 - g_dirty_x0 + 1),
-                  (uint8_t)(g_dirty_y1 - g_dirty_y0 + 1), LCD_BLACK);
-    g_dirty = false;
-    stat_phase(&g_stat_clear_ms);
 }
 
 void platform_frame_end(void) {

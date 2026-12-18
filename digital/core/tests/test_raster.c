@@ -40,7 +40,7 @@ static void frame(const RasterTri *t, int n) {
     raster_begin();
     for (int i = 0; i < n; i++)
         raster_add(&t[i]);
-    raster_end();
+    raster_end(NULL, NULL);
 }
 
 /* Two empty frames erase everything and leave no dirty spans */
@@ -162,8 +162,41 @@ static void test_clipping(void) {
     RasterTri gone = tri(-50, -50, -10, -50, -50, -10, 1000, GREEN);
     raster_begin();
     raster_add(&gone);
-    raster_end();
+    raster_end(NULL, NULL);
     assert(count(GREEN) == 0);
+}
+
+#define BLUE 0x001Fu
+#define WHITE 0xFFFFu
+
+static void blue_row(uint8_t y, uint16_t *line) {
+    (void)y;
+    for (unsigned x = 0; x < SCREEN_WIDTH; x++)
+        line[x] = BLUE;
+}
+
+static void dot_row(uint8_t y, uint16_t *line) {
+    if (y == 20)
+        line[20] = WHITE;
+}
+
+static void test_background_overlay(void) {
+    printf("Testing background and overlay rows...\n");
+    reset();
+
+    RasterTri t = tri(10, 10, 50, 10, 10, 50, 1000, RED);
+    rows_sent = 0;
+    raster_begin();
+    raster_add(&t);
+    raster_end(blue_row, dot_row);
+    assert(rows_sent == SCREEN_HEIGHT); // every row in full
+    assert(fb[0][0] == BLUE && fb[60][100] == BLUE);
+    assert(fb[12][12] == RED);   // triangle over the background
+    assert(fb[20][20] == WHITE); // overlay over the triangle
+
+    // dropping the background erases all of it
+    frame(NULL, 0);
+    assert(count(RASTER_BG_COLOR) == SCREEN_WIDTH * SCREEN_HEIGHT);
 }
 
 static void test_drop(void) {
@@ -184,6 +217,7 @@ int main(void) {
     test_intersecting();
     test_erase();
     test_clipping();
+    test_background_overlay();
     test_drop();
     printf("All raster tests passed.\n");
     return 0;

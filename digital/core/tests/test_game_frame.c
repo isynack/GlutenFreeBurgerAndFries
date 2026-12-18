@@ -28,6 +28,7 @@ void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
 }
 void platform_play_cue(GameCue cue) { sound_play(cue_sound(cue)); }
 void platform_music(bool play) { (void)play; }
+void platform_music_pause(bool paused) { (void)paused; }
 void platform_play_sound(uint8_t channel, uint8_t id) {
     assert(channel < AUDIO_CHANNELS && id < 5);
     ++sounds[id];

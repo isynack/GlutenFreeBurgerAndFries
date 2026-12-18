@@ -162,6 +162,13 @@ void platform_music(bool play) {
         dfplayer_music_stop();
 }
 
+void platform_music_pause(bool paused) {
+    if (paused)
+        dfplayer_music_pause();
+    else
+        dfplayer_music_resume();
+}
+
 /* Both UARTs carry DFPlayer binary packets. Inspect the latest message in
  * MPLAB Watches without injecting diagnostic bytes into the soundtrack. */
 volatile char platform_debug_line[64];

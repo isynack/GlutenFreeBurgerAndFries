@@ -29,7 +29,7 @@ OBJS := $(patsubst %,$(BUILD)/%.o,$(subst ../,,$(SRCS))) # ../ stripped
 CFLAGS := -mcpu=$(MCU) -omf=elf -O2 -Wall -msfr-warn=off \
           -Werror=overflow -Werror=div-by-zero \
           -I$(ROOT)/core/include -I. -MMD -MP \
-          -DLCD_ROTATION=1 # landscape, matches SCREEN_WIDTH x SCREEN_HEIGHT
+          -DLCD_ROTATION=1 -DLCD_TAB=LCD_TAB_BLACK # landscape, matches SCREEN_WIDTH x SCREEN_HEIGHT; RGB order
 LDFLAGS := -mcpu=$(MCU) -omf=elf \
            -Wl,--script=$(LINKER_SCRIPT),--heap=0,--stack=16,--check-sections,--data-init,--pack-data,--handles,--isr,--report-mem,-Map=$(TARGET).map
 

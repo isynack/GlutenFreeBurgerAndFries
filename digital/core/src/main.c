@@ -1,4 +1,5 @@
 #include "audio.h"
+#include "backdrop.h"
 #include "collision.h"
 #include "demo_course.h"
 #include "fp_math.h"
@@ -194,8 +195,16 @@ static void draw_pixel(S3L_PixelInfo *p) { (void)p; }
 /* Ball for the road shadow, set by render_frame() */
 static const PhysicsObject *s_road_ball;
 
+/* Floor depth (world pixels * FP_SCALE) under screen offset dy from center,
+ * where ray = sn * FOCAL + cs * dy > 0 */
+static int32_t floor_z(int32_t sn, int32_t cs, int dy, int32_t ray) {
+    return CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
+}
+
 /* Raster background: intersect screen row y with the floor plane using the
- * scene camera. The models are rasterized over the road. */
+ * scene camera. The models are rasterized over the road. The static grid
+ * behind it is the floor's grid, mirrored about the horizon for the ceiling. */
+#define GRID 16 // world pixels between grid lines
 static void road_row(uint8_t y, uint16_t *line) {
     const PhysicsObject *ball = s_road_ball;
     const int32_t sn = S3L_sin(PITCH), cs = S3L_cos(PITCH);
@@ -203,31 +212,45 @@ static void road_row(uint8_t y, uint16_t *line) {
     int dy = (int)y - (int)SCREEN_HEIGHT / 2;
     int32_t ray = sn * FOCAL + cs * dy;
     int width = 0, stripe = 0, shadow = -200;
+    int32_t z = 0;
     if (ray > 0) {
         width = (int)(ROAD_HALF * ray / (CAMERA_HEIGHT * S3L_F));
+        z = floor_z(sn, cs, dy, ray);
         if (width > 0) {
-            int32_t z = CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
             if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
                 shadow = center + (int)((int32_t)ball->body.position.x * width /
                                         (ROAD_HALF * FP_SCALE));
             stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
         }
     }
+
+    /* Grid row: the floor row itself, or its mirror above the horizon. A
+     * horizontal line crosses a row when the floor depth passes a multiple
+     * of GRID since the row above, so the horizon fills in. */
+    int gy = y < BACKDROP_HORIZON ? 2 * BACKDROP_HORIZON - y : y;
+    int gdy = gy - (int)SCREEN_HEIGHT / 2;
+    int32_t gray = sn * FOCAL + cs * gdy, gabove = gray - cs;
+    uint8_t hline = gy == BACKDROP_HORIZON;
+    uint16_t spacing = 0;
+    if (gray > 0) {
+        spacing = (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
+        if (gabove > 0) {
+            int32_t z0 = floor_z(sn, cs, gdy, gray);
+            int32_t z1 = floor_z(sn, cs, gdy - 1, gabove);
+            /* Past one cell per row, crossings are everywhere: thin them */
+            if (z1 - z0 >= GRID * FP_SCALE)
+                hline = (gy & 3) == 0;
+            else
+                hline = z0 / (GRID * FP_SCALE) != z1 / (GRID * FP_SCALE);
+        }
+    }
+    backdrop_row(line, (uint8_t)(gy - BACKDROP_HORIZON), hline, spacing);
     int edge = width / 14 + 1;
-    for (uint16_t x = 0; x < SCREEN_WIDTH; ++x) {
-        int dx = abs((int)x - center);
-        if (dx >= width) {
-            if (y < 24) {
-                line[x] = rgb((uint8_t)(24 + y * 4), 27, (uint8_t)(64 + y * 3));
-            } else if (y < 43) {
-                int ridge = abs((int)((x + 4u) % 32u) - 16);
-                if ((int)y < 24 + ridge / 2)
-                    line[x] = rgb(255, 124, 108);
-                else
-                    line[x] = rgb((uint8_t)(102 - y), 35, 97);
-            } else
-                line[x] = rgb(19, 18, 46);
-        } else if (abs((int)x - shadow) <= width / 8) {
+    for (int x = center - width + 1; x < center + width; ++x) {
+        if (x < 0 || x >= (int)SCREEN_WIDTH)
+            continue;
+        int dx = abs(x - center);
+        if (abs(x - shadow) <= width / 8) {
             line[x] = rgb(16, 22, 48);
         } else if (dx >= width - edge) {
             if (stripe < 8)
@@ -321,6 +344,7 @@ uint8_t core_frame(void) {
     if ((pressed & BTN_PAUSE) &&
         (game.phase == GAME_RUNNING || game.phase == GAME_PAUSED)) {
         game.phase = game.phase == GAME_RUNNING ? GAME_PAUSED : GAME_RUNNING;
+        platform_music_pause(game.phase == GAME_PAUSED);
         requests = 0;
         s_tick_accumulator = 0;
         elapsed = 0;

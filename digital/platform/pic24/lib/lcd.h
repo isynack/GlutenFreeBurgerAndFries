@@ -48,7 +48,7 @@
 #define LCD_TAB_GREEN 1 // RAM offset of 2 columns, 1 row
 #define LCD_TAB_BLACK 2 // RGB color order instead of BGR
 #ifndef LCD_TAB
-#define LCD_TAB LCD_TAB_RED
+#define LCD_TAB LCD_TAB_BLACK
 #endif
 
 /* Rotation as in Adafruit setRotation() with 0, 2 portrait and 1, 3 landscape */

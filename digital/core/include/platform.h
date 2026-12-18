@@ -110,6 +110,12 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id);
 void platform_music(bool play);
 
 /**
+ * Pause the background music in place, or resume it from where it paused.
+ * Called when the pause button toggles the game.
+ */
+void platform_music_pause(bool paused);
+
+/**
  * Initialize the game core.
  * Called by the platform main() after init_platform().
  */

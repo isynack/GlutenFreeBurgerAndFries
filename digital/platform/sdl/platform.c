@@ -181,11 +181,11 @@ void platform_get_input(PlatformInput *input) {
     }
 
     key = SDL_GetKeyboardState(NULL);
-    input->l_stick_x = key[SDL_SCANCODE_LEFT]    ? 512u
-                       : key[SDL_SCANCODE_RIGHT] ? STICK_MAX
-                                                 : 0u;
-    input->l_stick_y = key[SDL_SCANCODE_DOWN] ? 0u
-                       : key[SDL_SCANCODE_UP] ? STICK_MAX
+    input->l_stick_x = key[SDL_SCANCODE_LEFT]    ? STICK_MAX
+                       : key[SDL_SCANCODE_RIGHT] ? 0u
+                                                 : 512u;
+    input->l_stick_y = key[SDL_SCANCODE_DOWN] ? STICK_MAX
+                       : key[SDL_SCANCODE_UP] ? 0u
                                               : 512u;
 
     input->r_stick_x = key[SDL_SCANCODE_A]   ? 0u
@@ -226,6 +226,10 @@ void platform_play_sound(uint8_t channel, uint8_t sound_id) {
 
 void platform_music(bool play) {
     SDL_Log("Music DFPlayer %s", play ? "restart" : "stop");
+}
+
+void platform_music_pause(bool paused) {
+    SDL_Log("Music DFPlayer %s", paused ? "pause" : "resume");
 }
 
 void platform_puts(const char *s) { puts(s); }

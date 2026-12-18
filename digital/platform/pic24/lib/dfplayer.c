@@ -37,12 +37,14 @@ void __attribute__((interrupt, no_auto_psv)) _U2TXInterrupt(void) {
         _U2TXIE = 0;
 }
 
-enum { MUSIC_NONE, MUSIC_STOP, MUSIC_RESTART };
+enum { MUSIC_NONE, MUSIC_STOP, MUSIC_RESTART, MUSIC_PAUSE, MUSIC_RESUME };
 static volatile uint8_t music_request;
 static bool music_stopped;
 
 void dfplayer_music_stop(void) { music_request = MUSIC_STOP; }
 void dfplayer_music_restart(void) { music_request = MUSIC_RESTART; }
+void dfplayer_music_pause(void) { music_request = MUSIC_PAUSE; }
+void dfplayer_music_resume(void) { music_request = MUSIC_RESUME; }
 
 typedef struct {
     unsigned char data[10], used;
@@ -194,8 +196,11 @@ void dfplayer_service(uint16_t elapsed_ms) {
         finish_guard = 0;
         cmd = 0x12;
     }
-    if (music_stopped)
+    if (music_stopped) {
         cmd = 0; // Ignore a finish reply that arrived after the stop.
+        if (req == MUSIC_PAUSE || req == MUSIC_RESUME)
+            req = MUSIC_NONE;
+    }
     uint16_t track = music_track;
     if (!cmd)
         finish_guard =
@@ -203,6 +208,10 @@ void dfplayer_service(uint16_t elapsed_ms) {
     _U1RXIE = 1;
     if (req == MUSIC_STOP) {
         command(1, 0x16, 0);
+    } else if (req == MUSIC_PAUSE) {
+        command(1, 0x0e, 0);
+    } else if (req == MUSIC_RESUME) {
+        command(1, 0x0d, 0);
     } else if (cmd) {
         command(1, cmd, track);
     } else if (query_delay) {

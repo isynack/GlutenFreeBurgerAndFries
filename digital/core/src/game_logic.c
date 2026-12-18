@@ -1,6 +1,6 @@
 #include "../include/game_logic.h"
 
-/* Tune these durations to the clips on the second DFPlayer. */
+/* TODO: Tune these durations to the clips on the second DFPlayer. */
 #define COIN_TICKS 8u
 #define JINGLE_TICKS 25u
 #define MAX_PENDING 8u
@@ -29,7 +29,8 @@ GameCue game_step(GameState *game, uint8_t pickups, bool barrier, bool fell) {
         game->coins += pickups;
 
     unsigned pending = (unsigned)game->pending_coins + pickups;
-    game->pending_coins = (uint8_t)(pending > MAX_PENDING ? MAX_PENDING : pending);
+    game->pending_coins =
+        (uint8_t)(pending > MAX_PENDING ? MAX_PENDING : pending);
     if (level_tick(&game->progress)) {
         game->quiet_ticks = JINGLE_TICKS;
         return CUE_LEVEL;

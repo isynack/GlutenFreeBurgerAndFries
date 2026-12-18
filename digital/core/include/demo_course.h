@@ -8,5 +8,6 @@ const GameState *demo_state(void);
 #define COURSE_MAX_BARRIERS 2
 bool demo_start(PlayerRef *player, uint16_t seed);
 bool demo_prepare(PlayerRef player, int16_t steering);
-void demo_overlay(const GameState *game);
+/* HUD for raster_end(): draws row y of the overlay into line */
+void demo_overlay_row(const GameState *game, uint8_t y, uint16_t *line);
 #endif

@@ -1793,6 +1793,14 @@ void S3L_drawConfigInit(S3L_DrawConfig *config)
 
 static inline void S3L_PIXEL_FUNCTION(S3L_PixelInfo *pixel); // forward decl
 
+#ifdef S3L_TRIANGLE_FUNCTION
+    /*  the user-defined triangle function... */
+    static inline void S3L_TRIANGLE_FUNCTION(S3L_Vec4 p0, S3L_Vec4 p1, S3L_Vec4 p2,
+        S3L_Index modelIndex, S3L_Index triangleIndex);
+#else
+    #define S3L_TRIANGLE_FUNCTION S3L_drawTriangle
+#endif
+
 /** Serves to accelerate linear interpolation for performance-critical
   code. Functions such as S3L_interpolate require division to compute each
   interpolated value, while S3L_FastLerpState only requires a division for
@@ -2812,7 +2820,7 @@ void S3L_drawScene(S3L_Scene scene)
       {
 #if S3L_SORT == 0
         // without sorting draw right away
-        S3L_drawTriangle(transformed[0],transformed[1],transformed[2],modelIndex,
+        S3L_TRIANGLE_FUNCTION(transformed[0],transformed[1],transformed[2],modelIndex,
           triangleIndex);
 
         if (_S3L_projectedTriangleState == 2) // draw potential subtriangle
@@ -2823,7 +2831,7 @@ void S3L_drawScene(S3L_Scene scene)
           _S3L_triangleRemapBarycentrics[2] = _S3L_triangleRemapBarycentrics[5];
 #endif
 
-          S3L_drawTriangle(transformed[3],transformed[4],transformed[5],
+          S3L_TRIANGLE_FUNCTION(transformed[3],transformed[4],transformed[5],
           modelIndex, triangleIndex);
         }
 #else

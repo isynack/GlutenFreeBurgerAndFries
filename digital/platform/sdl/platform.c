@@ -4,6 +4,7 @@
 #include <SDL3/SDL_scancode.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "platform.h"
 #include "demo_course.h"
@@ -86,13 +87,13 @@ void platform_frame_begin(void) {}
 
 uint32_t pixels_sent = 0;
 
-void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
-                        uint8_t b) {
-    pixels[y * SCREEN_WIDTH + x] = rgb888_to_rgb_565(r, g, b);
-    pixels_sent++;
-}
+void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
+                       const uint16_t *line) {
+    uint16_t n = (uint16_t)(x1 - x0 + 1);
 
-void platform_clear_screen() { memset(pixels, 0, sizeof(pixels)); }
+    memcpy(&pixels[y * SCREEN_WIDTH + x0], &line[x0], n * sizeof(uint16_t));
+    pixels_sent += n;
+}
 
 uint8_t frame_count = 0;
 

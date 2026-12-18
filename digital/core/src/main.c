@@ -4,6 +4,7 @@
 #include "demo_course.h"
 #include "physics.h"
 #include "platform.h"
+#include "raster.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -21,17 +22,18 @@
 #define S3L_NEAR (S3L_F / 5)
 
 #define S3L_USE_WIDER_TYPES 0
+#define S3L_SORT 0 // raster.c resolves visibility using a depth line
 
 #define S3L_FLAT 0
 #define S3L_NEAR_CROSS_STRATEGY 0
 #define S3L_PERSPECTIVE_CORRECTION 0 // affine removing per-seg 32b division
-#define S3L_SORT 1 // back to front, no z-buffer (8 KB RAM on the PIC)
 #define S3L_STENCIL_BUFFER 0
 #define S3L_Z_BUFFER 0
 
 #define S3L_MAX_TRIANGES_DRAWN 72 // sort array, 6 B per triangle
 
 #define S3L_PIXEL_FUNCTION draw_pixel
+#define S3L_TRIANGLE_FUNCTION emit_triangle
 
 #include "renderer.h"
 
@@ -117,66 +119,102 @@ static void game_tick(const PlatformInput *in) {
             (actions & DEMO_COIN) != 0, (actions & DEMO_DEATH) != 0);
     if (cue != CUE_NONE) platform_play_cue(cue);
 }
-static void draw_pixel(S3L_PixelInfo *p) {
-    if (p->modelIndex == BALL) {
+static uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
+    return rgb888_to_rgb_565(r, g, b);
+}
+
+/* Flat color of one triangle */
+static uint16_t shade(S3L_Index model, S3L_Index tri) {
+    if (model == BALL) {
         /* Alternating facets make rotation readable at this resolution. */
-        uint8_t shade = (uint8_t)(p->triangleIndex % 5);
-        if (shade == 0) platform_set_pixel(p->x, p->y, 222, 255, 255);
-        else platform_set_pixel(p->x, p->y, 30, (uint8_t)(80 + shade * 36), 250);
-    } else if (p->modelIndex == COIN) {
-        if (p->triangleIndex >= 12) platform_set_pixel(p->x, p->y, 221, 108, 12);
-        else platform_set_pixel(p->x, p->y, 255, 218, 52);
-    } else {
-        unsigned face = p->triangleIndex / 2u;
-        if (face == 4) platform_set_pixel(p->x, p->y, 255, 138, 105);
-        else if (face == 0) platform_set_pixel(p->x, p->y, 255, 49, 74);
-        else platform_set_pixel(p->x, p->y, 153, 26, 64);
+        uint8_t facet = (uint8_t)(tri % 5);
+        if (facet == 0) return rgb(222, 255, 255);
+        return rgb(30, (uint8_t)(80 + facet * 36), 250);
+    }
+    if (model == COIN)
+        return tri >= 12 ? rgb(221, 108, 12) : rgb(255, 218, 52);
+    unsigned face = tri / 2u;
+    if (face == 4) return rgb(255, 138, 105);
+    if (face == 0) return rgb(255, 49, 74);
+    return rgb(153, 26, 64);
+}
+
+/* S3L depth to the raster's 16 bits, far depths saturate */
+static uint16_t depth_to_u16(S3L_Unit z) {
+    return z > 0xFFFF ? 0xFFFFu : (uint16_t)z;
+}
+
+/*
+ * S3L_TRIANGLE_FUNCTION: receives every visible projected triangle from
+ * S3L_drawScene(). x and y are already screen pixels (S3L_ScreenCoord, 16 bit)
+ * and z is clamped to S3L_NEAR or farther.
+ */
+static inline void emit_triangle(S3L_Vec4 p0, S3L_Vec4 p1, S3L_Vec4 p2,
+                                 S3L_Index model, S3L_Index tri) {
+    RasterTri t = {
+        .x = {(int16_t)p0.x, (int16_t)p1.x, (int16_t)p2.x},
+        .y = {(int16_t)p0.y, (int16_t)p1.y, (int16_t)p2.y},
+        .z = {depth_to_u16(p0.z), depth_to_u16(p1.z), depth_to_u16(p2.z)},
+        .color = shade(model, tri),
+    };
+    raster_add(&t);
+}
+
+/*
+ * S3L_PIXEL_FUNCTION: required by renderer.h for S3L_drawTriangle(), which
+ * is still compiled but never called. Drawing goes through emit_triangle().
+ */
+static void draw_pixel(S3L_PixelInfo *p) { (void)p; }
+
+/* Ball for the road shadow, set by render_frame() */
+static const PhysicsObject *s_road_ball;
+
+/* Raster background: intersect screen row y with the floor plane using the
+ * scene camera. The models are rasterized over the road. */
+static void road_row(uint8_t y, uint16_t *line) {
+    const PhysicsObject *ball = s_road_ball;
+    const int32_t sn = S3L_sin(PITCH), cs = S3L_cos(PITCH);
+    const int center = (int)SCREEN_WIDTH / 2;
+    int dy = (int)y - (int)SCREEN_HEIGHT / 2;
+    int32_t ray = sn * FOCAL + cs * dy;
+    int width = 0, stripe = 0, shadow = -200;
+    if (ray > 0) {
+        width = (int)(ROAD_HALF * ray / (CAMERA_HEIGHT * S3L_F));
+        if (width > 0) {
+            int32_t z = CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
+            if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
+                shadow = center + (int)((int32_t)ball->body.position.x * width / (ROAD_HALF * FP_SCALE));
+            stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
+        }
+    }
+    int edge = width / 14 + 1;
+    for (uint16_t x = 0; x < SCREEN_WIDTH; ++x) {
+        int dx = abs((int)x - center);
+        if (dx >= width) {
+            if (y < 24) {
+                line[x] = rgb((uint8_t)(24 + y * 4), 27, (uint8_t)(64 + y * 3));
+            } else if (y < 43) {
+                int ridge = abs((int)((x + 4u) % 32u) - 16);
+                if ((int)y < 24 + ridge / 2)
+                    line[x] = rgb(255, 124, 108);
+                else line[x] = rgb((uint8_t)(102 - y), 35, 97);
+            } else line[x] = rgb(19, 18, 46);
+        } else if (abs((int)x - shadow) <= width / 8) {
+            line[x] = rgb(16, 22, 48);
+        } else if (dx >= width - edge) {
+            if (stripe < 8) line[x] = rgb(255, 85, 137);
+            else line[x] = rgb(255, 197, 148);
+        } else if (stripe == 0 || dx == width / 2) {
+            line[x] = rgb(68, 104, 152);
+        } else {
+            line[x] = rgb(36, 49, 85);
+        }
     }
 }
 
-/* Intersect each screen row with the floor plane using the scene camera.
- * Draw the road first so its long triangles never obscure a near pickup
- * in the PIC's depth-sorted renderer. */
-static void draw_road(const PhysicsObject *ball) {
-    const int32_t sn = S3L_sin(PITCH), cs = S3L_cos(PITCH);
-    const int center = (int)SCREEN_WIDTH / 2;
-    for (uint16_t y = 0; y < SCREEN_HEIGHT; ++y) {
-        int dy = (int)y - (int)SCREEN_HEIGHT / 2;
-        int32_t ray = sn * FOCAL + cs * dy;
-        int width = 0, stripe = 0, shadow = -200;
-        if (ray > 0) {
-            width = (int)(ROAD_HALF * ray / (CAMERA_HEIGHT * S3L_F));
-            if (width > 0) {
-                int32_t z = CAMERA_HEIGHT * (cs * FOCAL - sn * dy) * FP_SCALE / ray;
-                if (ball && abs((int)(z / FP_SCALE) - CAMERA_BACK) <= 2)
-                    shadow = center + (int)((int32_t)ball->body.position.x * width / (ROAD_HALF * FP_SCALE));
-                stripe = (int)(((z + distance_fp) / FP_SCALE) % 16);
-            }
-        }
-        int edge = width / 14 + 1;
-        for (uint16_t x = 0; x < SCREEN_WIDTH; ++x) {
-            int dx = abs((int)x - center);
-            if (dx >= width) {
-                if (y < 24) {
-                    platform_set_pixel(x, y, (uint8_t)(24 + y * 4), 27, (uint8_t)(64 + y * 3));
-                } else if (y < 43) {
-                    int ridge = abs((int)((x + 4u) % 32u) - 16);
-                    if ((int)y < 24 + ridge / 2)
-                        platform_set_pixel(x, y, 255, 124, 108);
-                    else platform_set_pixel(x, y, (uint8_t)(102 - y), 35, 97);
-                } else platform_set_pixel(x, y, 19, 18, 46);
-            } else if (abs((int)x - shadow) <= width / 8) {
-                platform_set_pixel(x, y, 16, 22, 48);
-            } else if (dx >= width - edge) {
-                if (stripe < 8) platform_set_pixel(x, y, 255, 85, 137);
-                else platform_set_pixel(x, y, 255, 197, 148);
-            } else if (stripe == 0 || dx == width / 2) {
-                platform_set_pixel(x, y, 68, 104, 152);
-            } else {
-                platform_set_pixel(x, y, 36, 49, 85);
-            }
-        }
-    }
+/* Raster overlay: HUD over the models */
+static void overlay_row(uint8_t y, uint16_t *line) {
+    demo_overlay_row(&game, y, line);
 }
 
 static void place(unsigned index, const PhysicsObject *obj) {
@@ -204,15 +242,12 @@ static void render_frame(void) {
     }
     models[COIN].transform.rotation.y = (distance_fp / 8u) % S3L_F;
     S3L_newFrame();
-    /* The runway fills every pixel. Avoid a redundant full LCD clear. */
-#ifdef __XC16__
+
     platform_frame_begin();
-#else
-    platform_clear_screen();
-#endif
-    draw_road(ball);
+    raster_begin();
     S3L_drawScene(scene);
-    demo_overlay(&game);
+    s_road_ball = ball;
+    raster_end(road_row, overlay_row);
     platform_frame_end();
 }
 

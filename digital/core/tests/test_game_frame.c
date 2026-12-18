@@ -14,15 +14,17 @@ uint16_t platform_course_seed(void) { return 42; }
 uint16_t platform_get_ticks(void) { return clock_ms; }
 void platform_get_input(PlatformInput *input) { *input = controls; }
 void platform_frame_end(void) {}
-void platform_clear_screen(void) { pixels = ball_pixels = ball_x = 0; }
-void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g, uint8_t b) {
-    (void)g;
-    if (r == 30 && b == 250) {
-        ++ball_pixels;
-        ball_x += x;
+void platform_frame_begin(void) { pixels = ball_pixels = ball_x = 0; }
+void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1, const uint16_t *line) {
+    assert(x0 <= x1 && x1 < SCREEN_WIDTH && y < SCREEN_HEIGHT);
+    for (unsigned x = x0; x <= x1; ++x) {
+        /* Ball facets are r 30, b 250: 3 and 31 in RGB565. */
+        if ((line[x] >> 11) == 3 && (line[x] & 31u) == 31) {
+            ++ball_pixels;
+            ball_x += x;
+        }
+        ++pixels;
     }
-    assert(x < SCREEN_WIDTH && y < SCREEN_HEIGHT);
-    ++pixels;
 }
 void platform_play_cue(GameCue cue) {
     sound_play(cue_sound(cue));

@@ -47,6 +47,52 @@ static bool g_dirty = true;
 static uint8_t g_dirty_x0 = 0, g_dirty_y0 = 0;
 static uint8_t g_dirty_x1 = LCD_WIDTH - 1, g_dirty_y1 = LCD_HEIGHT - 1;
 
+/* UART1 and UART2 belong to the DFPlayers. Inspect frame_stats in MPLAB
+ * Watches. Rates and per-frame averages are in hundredths, as in the
+ * serial report. The full-screen runway skips the optional clear phase. */
+typedef struct {
+    uint32_t fps, windows, pixels, logic_ms, clear_ms, draw_ms, total_ms;
+} FrameStats;
+volatile FrameStats frame_stats;
+#define STATS_PERIOD_MS 1000UL
+
+static uint32_t g_stat_period_start; // start of the report period
+static uint32_t g_stat_mark;         // end of the last measured phase
+static uint16_t g_stat_frames;
+static uint32_t g_stat_windows; // lcd_begin_pixels() calls
+static uint32_t g_stat_pixels;
+static uint32_t g_stat_logic_ms, g_stat_clear_ms, g_stat_draw_ms;
+
+/* Add the time since the last mark to *total and move the mark */
+static void stat_phase(uint32_t *total) {
+    uint32_t now = time_millis();
+    *total += now - g_stat_mark;
+    g_stat_mark = now;
+}
+
+static uint32_t stat_avg(uint32_t total) {
+    return total * 100UL / g_stat_frames;
+}
+
+static void stat_report(void) {
+    uint32_t period = time_millis() - g_stat_period_start;
+    frame_stats.fps = (uint32_t)g_stat_frames * 100000UL / period;
+    frame_stats.windows = stat_avg(g_stat_windows);
+    frame_stats.pixels = stat_avg(g_stat_pixels);
+    frame_stats.logic_ms = stat_avg(g_stat_logic_ms);
+    frame_stats.clear_ms = stat_avg(g_stat_clear_ms);
+    frame_stats.draw_ms = stat_avg(g_stat_draw_ms);
+    frame_stats.total_ms = stat_avg(g_stat_logic_ms + g_stat_clear_ms + g_stat_draw_ms);
+
+    g_stat_frames = 0;
+    g_stat_windows = 0;
+    g_stat_pixels = 0;
+    g_stat_logic_ms = 0;
+    g_stat_clear_ms = 0;
+    g_stat_draw_ms = 0;
+    g_stat_period_start = time_millis();
+}
+
 /* Grow the dirty area to cover row y from x0 to x1 */
 static void mark_dirty(uint8_t x0, uint8_t x1, uint8_t y) {
     if (!g_dirty) {
@@ -77,11 +123,13 @@ static void end_run(void) {
 }
 
 void init_platform(void) {
+    g_stat_period_start = time_millis();
+    g_stat_mark = g_stat_period_start;
     // iled_color_t wheel_color = iled_wheel(10);
     // iled_set(wheel_color.red, wheel_color.green, wheel_color.blue);
 }
 
-void platform_frame_begin(void) {}
+void platform_frame_begin(void) { stat_phase(&g_stat_logic_ms); }
 
 void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
                         uint8_t b) {
@@ -92,10 +140,13 @@ void platform_set_pixel(uint16_t x, uint16_t y, uint8_t r, uint8_t g,
         lcd_begin_pixels((uint8_t)x, (uint8_t)y, (uint8_t)(LCD_WIDTH - x), 1);
         g_run_x0 = (uint8_t)x;
         g_run_open = true;
+        g_stat_windows++;
     }
     lcd_write_pixels(&color, 1);
     g_run_x = (uint8_t)(x + 1);
     g_run_y = (uint8_t)y;
+
+    g_stat_pixels++;
 }
 
 void platform_clear_screen() {
@@ -107,9 +158,19 @@ void platform_clear_screen() {
                   (uint8_t)(g_dirty_x1 - g_dirty_x0 + 1),
                   (uint8_t)(g_dirty_y1 - g_dirty_y0 + 1), LCD_BLACK);
     g_dirty = false;
+    stat_phase(&g_stat_clear_ms);
 }
 
-void platform_frame_end(void) { end_run(); }
+void platform_frame_end(void) {
+    end_run();
+    stat_phase(&g_stat_draw_ms);
+    g_stat_frames++;
+
+    if (time_millis() - g_stat_period_start >= STATS_PERIOD_MS) {
+        stat_report();
+        g_stat_mark = time_millis(); // keep reporting time out of the next logic
+    }
+}
 
 uint16_t platform_get_ticks(void) { return (uint16_t)time_millis(); }
 

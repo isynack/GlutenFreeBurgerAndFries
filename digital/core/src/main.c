@@ -203,7 +203,9 @@ static void render_frame(void) {
     models[COIN].transform.rotation.y = (distance_fp / 8u) % S3L_F;
     S3L_newFrame();
     /* The runway fills every pixel. Avoid a redundant full LCD clear. */
-#ifndef __XC16__
+#ifdef __XC16__
+    platform_frame_begin();
+#else
     platform_clear_screen();
 #endif
     draw_road(ball);

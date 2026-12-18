@@ -40,9 +40,9 @@
 #define LCD_SCK_TRIS TRISBbits.TRISB8
 #define LCD_SDO LATBbits.LATB9
 #define LCD_SDO_TRIS TRISBbits.TRISB9
-#define FLASH_CS LATBbits.LATB13
-#define FLASH_CS_TRIS TRISBbits.TRISB13
-#define FLASH_CS_PCFG AD1PCFGbits.PCFG11 // RB13 is also AN11
+// #define FLASH_CS LATBbits.LATB13
+// #define FLASH_CS_TRIS TRISBbits.TRISB13
+// #define FLASH_CS_PCFG AD1PCFGbits.PCFG11 // RB13 is also AN11
 
 /* SPI1 prescaler register values */
 #define SPI_PPRE                                                               \
@@ -323,14 +323,14 @@ static void lcd_set_window(uint8_t x0, uint8_t y0, uint8_t x1, uint8_t y1) {
 
 void init_lcd(void) {
     // set idle levels before making the pins outputs
-    FLASH_CS_PCFG = 1; // digital
-    FLASH_CS = 1;      // deselect flash
+    // FLASH_CS_PCFG = 1; // digital
+    // FLASH_CS = 1;      // deselect flash
     LCD_CS = 1;        // deselect LCD
     LCD_RST = 0;       // hold in reset until lcd_reset()
     LCD_DC = 0;        // command mode
     LCD_SCK = 0;       // SCK idles low
     LCD_SDO = 0;       // MOSI
-    FLASH_CS_TRIS = 0;
+    // FLASH_CS_TRIS = 0;
     LCD_CS_TRIS = 0;
     LCD_RST_TRIS = 0;
     LCD_DC_TRIS = 0;

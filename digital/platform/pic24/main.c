@@ -48,7 +48,8 @@
  *   16  RB7          LCD RESET                   [lcd]
  *   17  RB8 / RP8    SCK1OUT                     [lcd]
  *   18  RB9 / RP9    SDO1                        [lcd]
- *   24  RB13         flash CS, held high         [lcd]
+ *   23  RB12 / RP12  unused (UART1 reserved for music)
+ *   24  RB13 / RP13  unused (flash CS disabled)
  *   25  RB14 / RP14  U1TX -> music RX            [DFPlayer]
  *   26  RB15 / RP15  U1RX <- music TX            [DFPlayer]
  */

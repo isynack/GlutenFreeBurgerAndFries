@@ -1,8 +1,0 @@
-dist/
-.generated_files/
-nbproject/private/
-nbproject/Makefile-*
-*.hex
-*.elf
-queuelogs/
-debug/

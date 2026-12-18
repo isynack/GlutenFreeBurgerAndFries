@@ -1,6 +1,7 @@
 #include "demo_course.h"
 
-/* Replace this fixture with the team's course generator and input driver. */
+/* The runway stays under the player. Recycle one moving target at a time:
+ * three center coins followed by a barrier on the right. */
 static ObjectRef runway, target;
 static uint8_t sequence;
 

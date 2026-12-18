@@ -6,6 +6,7 @@
  */
 
 #include "tick.h"
+#include "button.h"
 #include "clock.h"
 #include "xc.h"
 
@@ -20,7 +21,12 @@ static volatile uint32_t g_millis;
 /* Tick interrupt */
 
 void __attribute__((interrupt, no_auto_psv)) _T1Interrupt(void) {
+    static uint8_t sample_ms;
     g_millis++;
+    if (++sample_ms == 5) {
+        sample_ms = 0;
+        button_sample();
+    }
     IFS0bits.T1IF = 0;
 }
 

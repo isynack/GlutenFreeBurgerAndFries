@@ -10,9 +10,8 @@
 #include "lib/iled.h"
 #include "lib/joystick.h"
 #include "lib/lcd.h"
-// #include "lib/speaker.h"
 #include "lib/tick.h"
-#include "lib/uart.h"
+#include "lib/dfplayer.h"
 #include "platform.h"
 #include "xc.h"
 
@@ -38,11 +37,11 @@
  *    3  RA1 / AN1    joystick Y                  [joystick]
  *    4  RB0          PGED1 debug                 [config bits]
  *    5  RB1          PGEC1 debug                 [config bits]
- *    6  RB2 / RP2    U1TX                        [uart]
- *    7  RB3 / RP3    U1RX                        [uart]
- *    9  RA2          button B1                   [button]
+ *    6  RB2 / RP2    U2TX -> effects RX          [DFPlayer]
+ *    7  RB3 / RP3    U2RX <- effects TX          [DFPlayer]
+ *    9  RA2          pause / resume              [button]
  *   10  RA3          free
- *   11  RB4          button B2                   [button]
+ *   11  RB4          restart after death         [button]
  *   12  RA4          iLED data                   [iled]
  *   14  RB5          LCD D/C                     [lcd]
  *   15  RB6          LCD CS                      [lcd]
@@ -50,23 +49,28 @@
  *   17  RB8 / RP8    SCK1OUT                     [lcd]
  *   18  RB9 / RP9    SDO1                        [lcd]
  *   24  RB13         flash CS, held high         [lcd]
- *   25  RB14 / RP14  OC1 audio PWM               [audio]
+ *   25  RB14 / RP14  U1TX -> music RX            [DFPlayer]
+ *   26  RB15 / RP15  U1RX <- music TX            [DFPlayer]
  */
 
 int main(void) {
     init_clock();
+    init_button();
     init_time();
-    init_uart();
     init_lcd();
     init_joystick();
-    init_button();
-    // init_speaker();
+    dfplayer_init();
     init_iled();
 
     init_platform();
+    button_update(); // discard taps during the DFPlayer boot delay
     init_core();
 
+    uint16_t previous = platform_get_ticks();
     do {
+        uint16_t now = platform_get_ticks();
+        dfplayer_service((uint16_t)(now - previous));
+        previous = now;
         button_update(); // read inputs once per frame
         joystick_update();
     } while (core_frame());

@@ -1,6 +1,11 @@
 #include "game_physics.h"
 
 GameCue game_after_physics(GameState *game, PlayerRef player, fp6_t floor_limit) {
+    return game_after_physics_with_events(game, player, floor_limit, false, false);
+}
+
+GameCue game_after_physics_with_events(GameState *game, PlayerRef player,
+                                       fp6_t floor_limit, bool coin, bool barrier) {
     if (game->phase != GAME_RUNNING)
         return CUE_NONE;
     const PhysicsObject *ball = physics_get_player_by_ref(player);
@@ -10,9 +15,8 @@ GameCue game_after_physics(GameState *game, PlayerRef player, fp6_t floor_limit)
         return CUE_NONE;
     }
     bool fell = ball->body.position.y >= floor_limit;
-    uint8_t count = 0, pickups = 0;
+    uint8_t count = 0, pickups = coin ? 1u : 0u;
     const ObjectRef *hits = physics_get_player_hits(player, &count);
-    bool barrier = false;
     /* Resolve fatal contacts first, independent of spawn order. */
     for (uint8_t i = 0; i < count; ++i) {
         const PhysicsObject *obj = physics_get_object_by_ref(hits[i]);

@@ -2,7 +2,7 @@
 #define GAME_LOGIC_H
 #include "level_progress.h"
 
-typedef enum { GAME_RUNNING, GAME_BARRIER, GAME_FALL, GAME_ERROR } GamePhase;
+typedef enum { GAME_RUNNING, GAME_PAUSED, GAME_BARRIER, GAME_FALL, GAME_ERROR } GamePhase;
 /* Values also match the effects card tracks. */
 typedef enum { CUE_NONE, CUE_COIN, CUE_DEATH, CUE_LEVEL } GameCue;
 typedef struct {

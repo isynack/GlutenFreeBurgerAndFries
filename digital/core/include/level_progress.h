@@ -4,7 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* Shared by the game and the standalone PIC24 sound test. */
+/* One level lasts 20 seconds of active simulation time. */
 #define LEVEL_TICK_MS 16u
 #define LEVEL_TICKS (20000u / LEVEL_TICK_MS)
 #define LEVEL_BASE_SPEED 64  /* Q10.6 units per physics tick */

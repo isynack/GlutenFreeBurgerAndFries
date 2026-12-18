@@ -6,6 +6,9 @@
  */
 
 #include "platform.h"
+#include "lib/dfplayer.h"
+#include "lib/tick.h"
+#include "audio.h"
 #include "lib/button.h"
 #include "lib/iled.h"
 #include "lib/joystick.h"
@@ -108,21 +111,41 @@ void platform_clear_screen() {
 
 void platform_frame_end(void) { end_run(); }
 
-uint16_t platform_get_ticks(void) { return 0; }
+uint16_t platform_get_ticks(void) { return (uint16_t)time_millis(); }
+
+/* Convert the calibrated, centered ADC reading to the shared 0..1023 range. */
+static uint16_t stick_value(int16_t offset) {
+    int16_t value = offset + 512;
+    if (value < 0) return 0;
+    return value > 1023 ? 1023u : (uint16_t)value;
+}
 
 void platform_get_input(PlatformInput *input) {
 
-    input->l_stick_x = joystick_raw_x();
-    input->l_stick_y = joystick_raw_y();
+    *input = (PlatformInput){0};
+    input->l_stick_x = stick_value(joystick_x());
+    input->l_stick_y = stick_value(joystick_y());
 
     // There is no right stick
     // input->r_stick_x = 0;
     // input->r_stick_y = 0;
 
-    if (button_pressed(BUTTON_B1))
-        input->buttons |= BTN_JUMP;
-    if (button_pressed(BUTTON_B2))
+    if (button_held(BUTTON_B1))
+        input->buttons |= BTN_PAUSE;
+    if (button_held(BUTTON_B2))
         input->buttons |= BTN_USE;
 }
 
-void platform_play_sound(uint8_t channel, uint8_t sound_id) {}
+void platform_play_cue(GameCue cue) {
+    platform_play_sound(0, cue_sound(cue));
+}
+
+void platform_play_sound(uint8_t channel, uint8_t sound_id) {
+    (void)channel;
+    switch (sound_id) {
+    case SFX_COIN:  dfplayer_effect(CUE_COIN); break;
+    case SFX_LOSE:  dfplayer_effect(CUE_DEATH); break;
+    case SFX_LEVEL: dfplayer_effect(CUE_LEVEL); break;
+    default: break;
+    }
+}

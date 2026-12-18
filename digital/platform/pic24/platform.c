@@ -6,12 +6,13 @@
  */
 
 #include "platform.h"
+#include "audio.h"
 #include "lib/button.h"
+#include "lib/dfplayer.h"
 #include "lib/iled.h"
 #include "lib/joystick.h"
 #include "lib/lcd.h"
 #include "lib/tick.h"
-#include "lib/uart.h"
 #include "xc.h"
 #include <stdint.h>
 
@@ -29,7 +30,36 @@
  *   logic  previous frame_end -> frame_begin  (input, game ticks)
  *   draw   frame_begin        -> frame_end    (projection, raster, row SPI)
  * Times are in whole ms from time_millis(), per-second totals average out.
+ *
+ * Pixel run:
+ * No framebuffer bc it cannot fit in 8 KB RAM
+ * Pixels go straight to the LCD!
+ * A pixel right of the previous one is added to the open window,
+ * otherwise a new window opens
+ * from that pixel to the end of the row.
  */
+static bool g_run_open;
+static uint8_t g_run_x0;         // first pixel of the open run
+static uint8_t g_run_x, g_run_y; // next pixel position in the open run
+
+/*
+ * Dirty area:
+ * Bounding box of every run drawn since the last clear.
+ * Clearing only this box instead of the full screen saves SPI time,
+ * a full clear is 41 ms at 8 MHz.
+ * Starts as the full screen since LCD RAM holds noise after init.
+ */
+static bool g_dirty = true;
+static uint8_t g_dirty_x0 = 0, g_dirty_y0 = 0;
+static uint8_t g_dirty_x1 = LCD_WIDTH - 1, g_dirty_y1 = LCD_HEIGHT - 1;
+
+/* UART1 and UART2 belong to the DFPlayers. Inspect frame_stats in MPLAB
+ * Watches. Rates and per-frame averages are in hundredths, as in the
+ * serial report. The full-screen runway skips the optional clear phase. */
+typedef struct {
+    uint32_t fps, windows, pixels, logic_ms, clear_ms, draw_ms, total_ms;
+} FrameStats;
+volatile FrameStats frame_stats;
 #define STATS_PERIOD_MS 1000UL
 
 static uint32_t g_stat_period_start; // start of the report period
@@ -46,24 +76,20 @@ static void stat_phase(uint32_t *total) {
     g_stat_mark = now;
 }
 
-/* Send a per-frame average as "x.xx" */
-static void stat_put_avg(const char *label, uint32_t total) {
-    uart_puts(label);
-    uart_put_fixed2(total * 100UL / g_stat_frames);
+static uint32_t stat_avg(uint32_t total) {
+    return total * 100UL / g_stat_frames;
 }
 
-/* Print the period totals and start a new period */
 static void stat_report(void) {
     uint32_t period = time_millis() - g_stat_period_start;
-
-    uart_puts("fps ");
-    uart_put_fixed2((uint32_t)g_stat_frames * 100000UL / period);
-    stat_put_avg(" | win/f ", g_stat_windows);
-    stat_put_avg(" px/f ", g_stat_pixels);
-    stat_put_avg(" | ms/f logic ", g_stat_logic_ms);
-    stat_put_avg(" draw ", g_stat_draw_ms);
-    stat_put_avg(" total ", g_stat_logic_ms + g_stat_draw_ms);
-    uart_puts("\r\n");
+    frame_stats.fps = (uint32_t)g_stat_frames * 100000UL / period;
+    frame_stats.windows = stat_avg(g_stat_windows);
+    frame_stats.pixels = stat_avg(g_stat_pixels);
+    frame_stats.logic_ms = stat_avg(g_stat_logic_ms);
+    frame_stats.clear_ms = stat_avg(g_stat_clear_ms);
+    frame_stats.draw_ms = stat_avg(g_stat_draw_ms);
+    frame_stats.total_ms =
+        stat_avg(g_stat_logic_ms + g_stat_clear_ms + g_stat_draw_ms);
 
     g_stat_frames = 0;
     g_stat_windows = 0;
@@ -95,6 +121,19 @@ void platform_draw_row(uint8_t y, uint8_t x0, uint8_t x1,
 
     g_stat_windows++;
     g_stat_pixels += w;
+    g_stat_pixels++;
+}
+
+void platform_clear_screen() {
+    end_run();
+    if (!g_dirty)
+        return; // nothing drawn since the last clear
+
+    lcd_fill_rect(g_dirty_x0, g_dirty_y0,
+                  (uint8_t)(g_dirty_x1 - g_dirty_x0 + 1),
+                  (uint8_t)(g_dirty_y1 - g_dirty_y0 + 1), LCD_BLACK);
+    g_dirty = false;
+    stat_phase(&g_stat_clear_ms);
 }
 
 void platform_frame_end(void) {
@@ -103,27 +142,65 @@ void platform_frame_end(void) {
 
     if (time_millis() - g_stat_period_start >= STATS_PERIOD_MS) {
         stat_report();
-        g_stat_mark = time_millis(); // keep UART time out of the next logic
+        g_stat_mark =
+            time_millis(); // keep reporting time out of the next logic
     }
 }
 
-uint16_t platform_get_ticks(void) { return time_millis(); }
+uint16_t platform_get_ticks(void) { return (uint16_t)time_millis(); }
+
+/* Convert the calibrated, centered ADC reading to the shared 0..1023 range. */
+static uint16_t stick_value(int16_t offset) {
+    int16_t value = offset + 512;
+    if (value < 0)
+        return 0;
+    return value > 1023 ? 1023u : (uint16_t)value;
+}
 
 void platform_get_input(PlatformInput *input) {
 
-    input->l_stick_x = joystick_raw_x();
-    input->l_stick_y = joystick_raw_y();
+    *input = (PlatformInput){0};
+    input->l_stick_x = stick_value(joystick_x());
+    input->l_stick_y = stick_value(joystick_y());
 
     // There is no right stick
     // input->r_stick_x = 0;
     // input->r_stick_y = 0;
 
-    if (button_pressed(BUTTON_B1))
-        input->buttons |= BTN_JUMP;
-    if (button_pressed(BUTTON_B2))
+    if (button_held(BUTTON_B1))
+        input->buttons |= BTN_PAUSE;
+    if (button_held(BUTTON_B2))
         input->buttons |= BTN_USE;
 }
 
-void platform_play_sound(uint8_t channel, uint8_t sound_id) {}
+void platform_play_cue(GameCue cue) { platform_play_sound(0, cue_sound(cue)); }
 
-void platform_puts(const char *s) { uart_puts(s); }
+void platform_play_sound(uint8_t channel, uint8_t sound_id) {
+    (void)channel;
+    switch (sound_id) {
+    case SFX_COIN:
+        dfplayer_effect(CUE_COIN);
+        break;
+    case SFX_LOSE:
+        dfplayer_effect(CUE_DEATH);
+        break;
+    case SFX_LEVEL:
+        dfplayer_effect(CUE_LEVEL);
+        break;
+    default:
+        break;
+    }
+}
+
+/* Both UARTs carry DFPlayer binary packets. Inspect the latest message in
+ * MPLAB Watches without injecting diagnostic bytes into the soundtrack. */
+volatile char platform_debug_line[64];
+
+void platform_puts(const char *s) {
+    unsigned i = 0;
+    while (i < sizeof platform_debug_line - 1 && s[i]) {
+        platform_debug_line[i] = s[i];
+        ++i;
+    }
+    platform_debug_line[i] = 0;
+}

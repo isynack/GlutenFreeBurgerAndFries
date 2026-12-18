@@ -28,6 +28,7 @@
 #define BTN_JUMP (1u << 0)
 #define BTN_USE (1u << 1)
 #define BTN_STRAFE (1u << 2) // unused on-hardware
+#define BTN_PAUSE (1u << 3) // B1 on pin 9, P on desktop
 #define BTN_QUIT (1u << 15) // PC only for window close
 
 /* Data types */

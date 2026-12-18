@@ -4,6 +4,14 @@
 XC16 ?= /opt/microchip/xc16/v2.10/bin
 CC := $(XC16)/xc16-gcc
 B2H := $(XC16)/xc16-bin2hex
+# WSL can use the Windows installation when Linux XC16 is absent.
+WIN_XC16 := /mnt/c/Program Files/Microchip/xc16/v2.10/bin
+ifeq ($(wildcard $(CC)),)
+ifneq ($(shell test -x "$(WIN_XC16)/xc16-gcc.exe" && echo yes),)
+CC := "$(WIN_XC16)/xc16-gcc.exe"
+B2H := "$(WIN_XC16)/xc16-bin2hex.exe"
+endif
+endif
 MCU := 24FJ64GA002
 # Linker script from the xc16 support directory
 LINKER_SCRIPT := p$(MCU).gld
@@ -13,7 +21,7 @@ BUILD := build/xc16
 TARGET := $(BUILD)/gfbaf
 
 # Sources
-SRCS := main.c platform.c $(wildcard lib/*.c) $(wildcard lib/*.s) \
+SRCS := main.c platform.c $(filter-out lib/uart.c,$(wildcard lib/*.c)) $(wildcard lib/*.s) \
         $(wildcard $(ROOT)/core/src/*.c)
 OBJS := $(patsubst %,$(BUILD)/%.o,$(subst ../,,$(SRCS))) # ../ stripped
 

@@ -63,7 +63,7 @@ ObjectSpawnResult physics_spawn_object(const PhysicsObject *template_obj) {
     for (uint8_t i = 0; i < MAX_OBJECTS; i++) {
         if (world.objects[i].object.state == INACTIVE) {
             world.objects[i] = *template_obj;
-            object_generations[i]++; // Bump generation on every spawn
+            if (++object_generations[i] == 0) ++object_generations[i]; /* zero is invalid */
             return (ObjectSpawnResult){
                 .ref = (ObjectRef){.index = i,
                                    .generation = object_generations[i]},

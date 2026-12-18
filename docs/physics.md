@@ -1,0 +1,64 @@
+# Physics
+
+`digital/core/src/physics.c`, `include/physics.h`.
+
+```mermaid
+flowchart LR
+    subgraph World
+        PL["players[1]"]
+        OB["objects[32]"]
+        SP[speed]
+    end
+    A[tick_physics] --> B[integrate_velocities]
+    B --> B1["player: gravity +3/tick<br/>(cap 640), pos += vel"]
+    B --> B2["objects: pos += vel,<br/>then z -= world.speed"]
+    B --> B3[parented children follow parent]
+    A --> C[check_collisions]
+    C --> C1[for each non-INACTIVE object]
+    C1 --> C2[collide_objects player, obj]
+    C2 -->|hit and obj solid| C3[push player out by delta,<br/>cancel velocity into surface]
+    C2 -->|hit| C4[append ObjectRef to player_hits]
+```
+
+- Static arrays, no heap. `MAX_PLAYERS` = 1, `MAX_OBJECTS` = 32.
+- Axes: x right, y **down**, z forward (into the screen).
+- Fixed-point: `fp6_t` Q10.6. `GRAVITY` = 3/tick², `MAX_VELOCITY` = 10 px/tick, `JUMP_VELOCITY` = -6 px/tick (defined, not used by the course).
+
+## Handles
+
+`ObjectRef{index, generation}`. A despawn just sets `INACTIVE`. Spawn reuses the first free slot and bumps the generation (0 is reserved as invalid). Stale refs return NULL from the getters. `PlayerRef` is an alias.
+
+## Object states
+
+| State | Moves | Collides |
+|---|---|---|
+| `INACTIVE` | no | no |
+| `STATIC` | no | yes |
+| `ACTIVE` | yes | yes |
+| `GHOST` | yes | no (reports hits only) |
+
+## Scrolling
+
+- The ball stays at z=0. Every non-inactive object gets `z -= world.speed` each tick, so the course moves toward the camera.
+- `demo_prepare` gives the runway a +speed z velocity, which cancels the scroll and pins it in place.
+- `physics_set_scroll_speed` is driven by `game_physics` (0 when not running).
+
+## Tick
+
+1. `tick_physics_integrate_velocities`: gravity (clamped), optional x drag, `pos += vel`, `roll += omega`. Parented objects skip this and follow the parent's rotated offset afterward. A child whose parent despawned is deactivated.
+2. `tick_physics_check_collisions`: clears the hit lists, then for each non-inactive object runs `collide_objects(player, obj, resolve = obj solid)`.
+   - On a hit with resolve: `pos += delta`, and the velocity component into the surface is projected out.
+   - Every hit is appended to `player_hits[player][]` (refreshed each tick). `game_physics` reads it.
+- Only player-vs-object exists. Objects don't collide with each other.
+
+## What the game spawns
+
+| Object | State | Collider | `kind` |
+|---|---|---|---|
+| Ball | ACTIVE, gravity | sphere r=3 | n/a |
+| Runway | ACTIVE | box 24×3×40 half-extents at y=6 | TERRAIN |
+| Coin | GHOST | sphere r=3 | PICKUP |
+| Barrier | GHOST | sphere r=3 | BARRIER |
+
+- Pickups and barriers are GHOSTs. They never push the ball, they only show up in the hit list.
+- The ball rests at y≈0 on the runway. Past the runway's edges (±24 px in x) it falls, and `y ≥ 16px` triggers `GAME_FALL`.

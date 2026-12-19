@@ -37,9 +37,9 @@ flowchart LR
 |---|---|---|
 | `frames.c` | C | Runs the real `core_frame()` with a fake platform and a steering policy. Writes chosen frames as PPM |
 | `frames-stats` | C + `instrument.py` | Same, built with `TRI_STATS`. Reports triangles per frame, per model, and frames that exceed the raster's 64 |
-| `sweep.c` | C | Reachability sweep: whole runs through every level, per policy. Prints deaths by level, or the last ticks of one failing run |
+| `sweep.c` | C | Reachability sweep: whole runs through every level, per policy (good, worst edge, never steer, reckless). Prints deaths by level, or the last ticks of one failing run |
 | `trace.c` | C | Tick-by-tick trace of one run (ball, current and next pad) |
-| `plancost.c` | C + `instrument.py` | Counts `jump_window` iterations per planned pad |
+| `plancost.c` | C + `instrument.py` | Counts `fly()` iterations (the jump simulation) per planned pad |
 | `rollcheck.c` | C | Pushes slab vertices through the real S3L world matrix and compares with the physics rotation |
 | `probe_rest.c` | C | Resting ball on a rolled box that slides under it: worst sink by box size, roll, speed |
 | `probe_drop.c` | C | Ball dropped onto a rolled box: where it gets through. Rows are roll, columns are ball x |
@@ -55,13 +55,15 @@ flowchart LR
 | Command | Output |
 |---|---|
 | `build/tools/frames out 400 8 24 5` | 400 frames, dumps 24 of them from frame 8, every 5th, as `out_0008.ppm`… |
-| `build/tools/frames-stats out 24000` | `triangles/frame avg=40.3 max=59 (cap 64), frames with drops=0` |
+| `build/tools/frames out 6000 -2 8 6` | dumps 8 frames (every 6th) taken while the ball is in a tunnel |
+| `build/tools/frames-stats out 24000` | `triangles/frame avg=42.3 max=76 (cap 80), frames with drops=0`. The last class in the per-model line is wedges, tunnels and blocks together |
 | `python3 tools/sheet.py --sheet s.png out_*.ppm` | PNGs plus `s.png` |
 | `build/tools/sweep 18 80` | `mode 0: 0/80 runs died, 0 fallback pads` (good), then mode 1 (worst edge) |
+| `build/tools/sweep 18 100 0 0 3` | all four modes. Never steer and reckless should die in every run |
 | `build/tools/sweep 18 6 1 5` | last ticks of mode 1, seed 5, with the pad positions |
 | `build/tools/trace 64 2 25 106` | per-tick ball and pad state at a fixed speed |
-| `build/tools/plancost` | `avg/call 679, worst call 956` |
-| `build/tools/rollcheck` | `worst mismatch 39.0 fp (= 0.61 px)` |
+| `build/tools/plancost` | `avg/call 681, worst call 2536` |
+| `build/tools/rollcheck` | `worst mismatch 59.0 fp (= 0.92 px)` |
 | `build/tools/probe_drop 8` | tunnelling map for 8 px thick tiles |
 | `python3 tools/jump.py` | feasible gap range per speed and ramp height |
 
@@ -69,11 +71,14 @@ flowchart LR
 
 | Mode | Behaviour |
 |---|---|
-| 0 good | sit on the pad's centre line, run for the next pad's once the ramp starts |
-| 1 worst edge | sit 10 px off centre on the side away from the next pad until the ramp starts, then run |
+| 0 good | aim for the ramp lane of the platform the ball is over or flying toward |
+| 1 worst edge | the same, but sit 5 px off the lane's centre, away from the next lane |
 | 2 never steer | stick centred |
+| 3 reckless | chase the nearest block |
 
-- All are limited to 27 fp/tick, below what `main.c` gives at full stick (about 30).
+- A pad's lane is `ramp_base.x` in `CoursePad`. After takeoff the pad is behind the ball, so the target becomes the next pad's lane.
+- All ask for the sideways move they want, and the raw steering is `wanted * 32 / speed`, limited to 27. `main.c` scales steering by `speed / 32` and a stick is analog, so a fixed full-stick push would chatter at high speed.
+- `test_course` also has a wall-push policy that leans on the tunnel wall while inside one.
 
 ## Notes
 

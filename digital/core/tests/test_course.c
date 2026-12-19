@@ -6,22 +6,29 @@
  * The course has to be survivable by construction: whatever the generator
  * makes, a ball steered at the joystick's real top speed can get from each
  * platform to the next. This plays whole runs through every level, with
- * policies that are good and policies that are as unhelpful as allowed.
+ * policies that are good and policies that are as unhelpful as allowed, and
+ * checks what makes the course what it is: two platform sizes, ramp lanes,
+ * rotation, tunnels and moving spikes.
  */
 
 #define STEER 27 /* slowest full-stick steering in main.c */
+#define FULL_W PX_TO_FP(24)
+#define THIRD_W PX_TO_FP(8)
 
-typedef enum { GOOD, WORST_EDGE, NEVER_STEER } Policy;
+typedef enum { GOOD, WORST_EDGE, NEVER_STEER, RECKLESS, WALL_PUSH } Policy;
 
 static GameState g;
 static PlayerRef player;
 
+/* Raw steering that moves the ball by the wanted sideways distance this tick. main.c scales
+ * steering by speed / 32, and a stick is analog. */
 static int16_t clamp_steer(int target, int x) {
-    int d = target - x;
+    int speed = physics_get_scroll_speed();
+    int d = (target - x) * 32 / (speed > 0 ? speed : 64);
     return d > STEER ? STEER : d < -STEER ? -STEER : (int16_t)d;
 }
 
-/* Index of the platform the ball is over or about to be over */
+/* Index of the platform the ball is over or flying toward */
 static int current_pad(const CoursePad *pads, uint8_t n) {
     for (int i = 0; i < n; ++i)
         if (pads[i].center.z + pads[i].half_d > 0)
@@ -29,6 +36,19 @@ static int current_pad(const CoursePad *pads, uint8_t n) {
     return -1;
 }
 
+static const PhysicsObject *nearest_spike(void) {
+    const PhysicsObject *best = NULL;
+    for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
+        const PhysicsObject *o = physics_get_object_by_idx(i);
+        if (o && o->object.kind == BARRIER && o->body.position.z > 0 &&
+            (!best || o->body.position.z < best->body.position.z))
+            best = o;
+    }
+    return best;
+}
+
+/* Aim for the ramp lane of the platform the ball is over or flying toward. A
+ * ball that lands in a lane is clear of the spikes, which patrol the others. */
 static int16_t steer(Policy policy) {
     const PhysicsObject *ball = physics_get_player_by_ref(player);
     CoursePad pads[4];
@@ -36,16 +56,24 @@ static int16_t steer(Policy policy) {
     int cur = current_pad(pads, n);
     if (policy == NEVER_STEER || cur < 0)
         return 0;
-    int here = pads[cur].ramp_base.x;
-    int there = cur + 1 < n ? pads[cur + 1].ramp_base.x : here;
-    int ramp_start = pads[cur].ramp_base.z - pads[cur].ramp_half_d;
-    if (ball->body.position.z >= ramp_start)
-        return clamp_steer(there, ball->body.position.x); /* take off for the next one */
-    if (policy == GOOD)
-        return clamp_steer(here, ball->body.position.x);
-    /* Sit on the edge farthest from the next platform until the last moment */
-    int away = there > here ? -1 : 1;
-    return clamp_steer(here + away * PX_TO_FP(10), ball->body.position.x);
+    int lane = pads[cur].ramp_base.x;
+    int x = ball->body.position.x;
+    switch (policy) {
+    case RECKLESS: {
+        const PhysicsObject *s = nearest_spike();
+        return clamp_steer(s ? s->body.position.x : lane, x);
+    }
+    case WALL_PUSH:
+        /* Lean on the wall as hard as possible inside a tunnel */
+        return demo_course_in_tunnel() ? STEER : clamp_steer(lane, x);
+    case WORST_EDGE: {
+        /* Sit 5 px off the lane's centre, away from the next lane */
+        int next = cur + 1 < n ? pads[cur + 1].ramp_base.x : lane;
+        return clamp_steer(lane + (next > lane ? -1 : 1) * PX_TO_FP(5), x);
+    }
+    default:
+        return clamp_steer(lane, x);
+    }
 }
 
 static bool tick(Policy policy) {
@@ -64,42 +92,105 @@ static void start(uint16_t seed) {
     physics_set_scroll_speed(g.progress.speed);
 }
 
-/* Pads are on a hill, rolled, and have gaps between them */
+/* Sizes, lanes, rotation, tunnels, spikes: what's on the course */
 static void test_layout(void) {
-    unsigned rolled = 0, checked = 0;
+    unsigned full = 0, third = 0, rolled = 0, checked = 0;
+    unsigned lanes[3] = {0, 0, 0}, rotated = 0, tunnels = 0, in_tunnel = 0, spikes_seen = 0;
+    unsigned spike_moved = 0;
+    unsigned long shift_sum = 0, shift_n = 0, big_ramps = 0;
     for (uint16_t seed = 1; seed <= 20; ++seed) {
         start(seed);
+        CoursePad last[4];
+        uint8_t nlast = 0;
+        int16_t spike_x[MAX_OBJECTS] = {0};
         for (unsigned t = 0; t < 4000; ++t) {
             bool alive = tick(GOOD);
             assert(alive);
             CoursePad p[4];
             uint8_t n = demo_course_pads(p, 4, -PX_TO_FP(500));
             for (uint8_t i = 0; i < n; ++i) {
-                /* Within 10 degrees of level */
+                /* Within 17 degrees of level: 16 of them from rotation */
                 int16_t roll = (int16_t)p[i].roll;
-                assert(roll > -DEG_TO_ANGLE(9) && roll < DEG_TO_ANGLE(9));
+                assert(roll > -DEG_TO_ANGLE(17) && roll < DEG_TO_ANGLE(17));
                 rolled += roll != 0;
-                /* The top surface at the middle of the pad is on the hill: 3 px
-                 * at the ball, dropping 1 px per 16 px of distance */
-                int plane = PX_TO_FP(3) + p[i].center.z / 16;
-                int top = p[i].ramp_base.y;
-                int off = plane - top;
-                assert(off >= -PX_TO_FP(1) && off <= PX_TO_FP(1));
+                /* Full or one third size: three lanes, or one */
+                assert(p[i].half_w == FULL_W || p[i].half_w == THIRD_W);
+                full += p[i].half_w == FULL_W;
+                third += p[i].half_w == THIRD_W;
+                /* The ramp is in a lane: its centre is -16, 0 or 16 from the pad's. A
+                 * third-size pad is the lane. */
+                int off = (p[i].ramp_base.x - p[i].center.x) / FP_SCALE;
+                if (p[i].half_w == THIRD_W)
+                    assert(off >= -2 && off <= 2);
+                /* the slab hangs below the top by up to 8 px, shifted sideways by the roll */
+                lanes[off < -8 ? 0 : off > 8 ? 2 : 1] += p[i].half_w == FULL_W;
+                /* The top surface at the middle of the pad is on the hill: 3 px at the
+                 * ball, dropping 1 px per 16 px of distance. Checked where the lane is the
+                 * centre line. */
+                if (p[i].half_w == THIRD_W) {
+                    int off = PX_TO_FP(3) + p[i].center.z / 16 - p[i].ramp_base.y;
+                    assert(off >= -PX_TO_FP(1) && off <= PX_TO_FP(1));
+                }
                 if (i + 1 < n) {
                     /* A gap you can see: at least 8 px */
                     int end = p[i].center.z + p[i].half_d;
                     int next = p[i + 1].center.z - p[i + 1].half_d;
                     assert(next - end >= PX_TO_FP(8));
                 }
+                tunnels += p[i].tunnel;
+                big_ramps += p[i].ramp_h > PX_TO_FP(12);
+                if (i + 1 < n) {
+                    int dl = (p[i + 1].ramp_base.x - p[i].ramp_base.x) / FP_SCALE;
+                    shift_sum += (unsigned long)(dl < 0 ? -dl : dl);
+                    ++shift_n;
+                }
+                if (p[i].tunnel)
+                    assert(p[i].half_w == THIRD_W); /* only on small platforms */
+                /* a platform that turned since last tick */
+                for (uint8_t j = 0; j < nlast; ++j)
+                    if (last[j].center.z - p[i].center.z > 0 && last[j].center.z - p[i].center.z < 400 &&
+                        last[j].half_w == p[i].half_w && last[j].roll != p[i].roll &&
+                        last[j].half_d == p[i].half_d)
+                        ++rotated;
                 ++checked;
+            }
+            for (uint8_t i = 0; i < n; ++i)
+                last[i] = p[i];
+            nlast = n;
+            in_tunnel += demo_course_in_tunnel();
+            /* spikes: only on full pads, never in the ramp lane, and they move */
+            for (uint8_t k = 0; k < MAX_OBJECTS; ++k) {
+                const PhysicsObject *o = physics_get_object_by_idx(k);
+                if (!o || o->object.kind != BARRIER)
+                    continue;
+                ++spikes_seen;
+                for (uint8_t i = 0; i < n; ++i) {
+                    if (o->body.position.z < p[i].center.z - p[i].half_d ||
+                        o->body.position.z > p[i].center.z + p[i].half_d)
+                        continue;
+                    assert(p[i].half_w == FULL_W);
+                    int clear = o->body.position.x - p[i].ramp_base.x;
+                    clear = clear < 0 ? -clear : clear;
+                    assert(clear >= PX_TO_FP(11)); /* 16 less the 4 it swings, less a px of tilt */
+                }
+                if (spike_x[k] && spike_x[k] != o->body.position.x)
+                    ++spike_moved;
+                spike_x[k] = o->body.position.x;
             }
         }
     }
     assert(checked > 1000 && rolled * 2 > checked);
+    assert(full > 500 && third > 300);
+    assert(lanes[0] > 100 && lanes[1] > 100 && lanes[2] > 100);
+    assert(rotated > 200 && tunnels > 50 && in_tunnel > 100);
+    assert(spikes_seen > 1000 && spike_moved * 2 > spikes_seen);
+    /* The next ramp is a long way from this one, so the ball has to cross the platform,
+     * and some ramps are taller than the usual for a long jump */
+    assert(shift_sum / shift_n >= 10);
+    assert(big_ramps * 10 > shift_n);
 }
 
-/* Steering is needed, the ball really leaves the ramp, and the ball
- * stays near the hill's height instead of drifting off. */
+/* The ball really leaves the ramp, and stays near the hill's height instead of drifting off. */
 static void test_ramps_and_hill(void) {
     unsigned launched = 0;
     for (uint16_t seed = 1; seed <= 10; ++seed) {
@@ -122,15 +213,29 @@ static void test_ramps_and_hill(void) {
             if (on_ramp)
                 ramp_top = p[cur].ramp_base.y - p[cur].ramp_h;
             if (was_on_ramp && !on_ramp) {
-                /* Past the end of the ramp the ball is above where its top was */
-                assert(b->body.position.y < ramp_top);
+                /* Past the end of the ramp the ball is above where its top was, give or take the tilt */
+                assert(b->body.position.y < ramp_top + PX_TO_FP(4));
                 ++launched;
             }
             was_on_ramp = on_ramp;
         }
-        assert(lowest > -PX_TO_FP(40) && highest < PX_TO_FP(12));
+        assert(lowest > -PX_TO_FP(45) && highest < PX_TO_FP(14));
     }
     assert(launched > 50);
+}
+
+/* Inside a tunnel the walls hold the ball: leaning on them all the way does not drop it */
+static void test_tunnel_walls(void) {
+    unsigned inside = 0;
+    for (uint16_t seed = 1; seed <= 30; ++seed) {
+        start(seed);
+        for (unsigned t = 0; t < 4000; ++t) {
+            inside += demo_course_in_tunnel();
+            bool alive = tick(WALL_PUSH);
+            assert(alive);
+        }
+    }
+    assert(inside > 500);
 }
 
 static unsigned run(Policy policy, unsigned seeds, unsigned levels, unsigned *fallbacks) {
@@ -152,12 +257,14 @@ static unsigned run(Policy policy, unsigned seeds, unsigned levels, unsigned *fa
 int main(void) {
     test_layout();
     test_ramps_and_hill();
+    test_tunnel_walls();
 
     unsigned fallbacks;
     /* Every speed the game reaches, with the level changes that come with it */
     assert(run(GOOD, 24, 18, &fallbacks) == 0 && fallbacks == 0);
     assert(run(WORST_EDGE, 24, 18, &fallbacks) == 0 && fallbacks == 0);
-    /* And the course does need steering, or the above would prove nothing */
+    /* And the course does need steering, and the spikes do kill, or the above would prove nothing */
     assert(run(NEVER_STEER, 10, 3, &fallbacks) == 10);
+    assert(run(RECKLESS, 10, 3, &fallbacks) == 10);
     puts("course passed");
 }

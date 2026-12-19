@@ -1,6 +1,6 @@
 # Process
 
-How the hill course was built: ball rolling down a staircase of rolled platforms with ramps and gaps, from the box-dodging game. Tools are in [tools.md](tools.md).
+How the hill course was built, in two rounds. Round 1: a ball rolling down a staircase of rolled platforms with ramps and gaps, from the box-dodging game. Round 2: tunnels, rotating platforms, moving spikes, ramps in a lane, and two platform sizes. Tools are in [tools.md](tools.md).
 
 The rule was to stay inside the existing renderer and physics, and to stop and report if an engine change was required. None was.
 
@@ -60,3 +60,114 @@ flowchart TD
 - Not run on hardware, and the SDL window wasn't played by hand. Frames were checked through the PPM dump.
 - PIC timing is an estimate from iteration counts, not a measurement.
 - The platform colours and camera numbers are a first pass. Pitch, focal, slope and platform width are `#define`s in `main.c` and `demo_course.c`.
+
+# Round 2: tunnels, rotation, spikes, lanes, sizes
+
+Same rule: no engine changes. The design question came first, because spikes and lanes interact with the reachability guarantee.
+
+```mermaid
+flowchart TD
+    A[ask what each feature does to the guarantee] --> B[design so it still holds by construction]
+    B --> C[build: pads, lanes, spikes, rotation, tunnels, meshes]
+    C --> D[sweep: good / worst edge]
+    D -->|deaths| E[trace one run, find the cause]
+    E --> C
+    D -->|0 deaths| F[controls: never steer, reckless]
+    F --> G[look at frames, fix the camera]
+    G --> H[budgets, xc16 build, tests, docs]
+```
+
+## Design decisions
+
+| Feature | Question | Answer |
+|---|---|---|
+| Ramp in a lane | the ball now has to be in the right lane at the ramp | place the next ramp lane where the ball can be after takeoff (half of 27 fp/tick × flight time). It lands in the lane already |
+| Spikes | how can they be dodgeable for sure | only in the lanes the ramp isn't in, swinging ±4 px: a ball in the lane is 7 px clear, contact is 6. Holding the lane is always safe |
+| Spikes | collision | physics GHOST `BARRIER` spheres: sphere against sphere is exact, and `game_physics` already ends the run on one |
+| Rotation | it changes surface height under the ball | the planner counts ±12° as height uncertainty. The pad stops turning near its ramp. The slide is capped under steering speed |
+| Tunnels | a roof over a ball in flight | only on non-rotating third pads, after the landing zone and before the ramp. Walls clamp sideways steering |
+| Sizes | full with spikes, third with none | the two sizes only differ in width, spikes, tunnel and rotation |
+| Budget | 64 triangles | coins 6 → 4 slots, hexagons, 3-triangle spikes, 8-triangle tunnel with only the visible faces |
+
+## Steps
+
+| # | Step | How | Result |
+|---|---|---|---|
+| 1 | Header + generator | `CoursePad` gets lane, tunnel and wedge width. `demo_course.c` rewritten | compiles under the repo's strict flags |
+| 2 | Models | wedge scaled to a lane, tunnel and spike meshes in `main.c` | first frames with all five features |
+| 3 | Sweep | `sweep` with lane-aware policies | 15 of 20 runs died: two causes (below) |
+| 4 | Controls | never steer, and a policy that chases the nearest spike | both die in 100 of 100 runs |
+| 5 | Look | `frames` → `sheet.py` | platforms ran off the screen edges: camera follows the ball sideways |
+| 6 | Budgets | `frames-stats`, `plancost`, xc16 | 58 triangles at peak. Flash 71 → 80%, RAM 72 → 75% |
+| 7 | Tests | `test_course` rewritten, `test_game_logic` follower updated | 8 of 8 suites |
+
+## What the checks found
+
+| Found by | Problem | Fix |
+|---|---|---|
+| `sweep` + `trace` | steering sideways on a tilted ramp changes the surface height under the ball, so launch velocity varied by about ±27% and the ball landed 3 px low | on the wedge the ball's height is the lane's centre line, not the surface at its x |
+| `sweep` + `trace` | the held check used the ball's leftover velocity. After a lift onto a ramp the ball looked as if it had left the surface and was released at 1.7 px/tick (the round 1 bug again, in a new place) | judge "held" by position against the surface, not velocity |
+| (design) | a rotating ramp lane moves up and down, which also changes the launch | rotation stops 12 px before the ramp, and runs slowly (period 270–540 ticks) |
+| xc16 build | `NULL` undeclared on the PIC toolchain, fine on the host | `#include <stddef.h>` |
+
+## Verification
+
+- Reachability: 100 seeds × 18 levels per policy, 0 deaths, 0 fallback pads, for the good policy and for the one that sits 5 px off the lane. `test_course` runs 24 seeds.
+- Controls: never steering dies in 100 of 100 runs (65 on level 1). Chasing the spikes dies in 100 of 100 (99 on level 1).
+- `test_course` also checks, with counts printed once to rule out vacuous passes: both sizes (57/43%), all three ramp lanes, rotation, tunnels, spikes only on full pads and ≥ 11 px from the ramp lane, spikes moving, and leaning on a tunnel wall for 4,000 ticks without falling.
+- Budgets: triangles avg 39, max 58 of 64. Planning avg 681 iterations per pad, worst 2,536. xc16 build has no warnings.
+- Engine: the five engine suites pass with no source changes.
+
+## Not verified
+
+- Not run on hardware, and the SDL window wasn't played by hand. Frames were checked through the PPM dump.
+- Feel: spike speed, rotation speed and how often each kind of pad turns up are first-pass numbers. `OBST_AMP`, `ROT_AMP`, `DRIFT_K` and the 40% / 35% / 50% odds are `#define`s and literals in `demo_course.c`.
+- PIC timing is an estimate. Flash is now at 80%.
+
+# Round 3: feedback from playing it
+
+Feedback: the tunnels weren't visible and couldn't be hit, the ramp was always in the same place so there was no need to move, it played like a flat forward dodge game, platforms should rotate in roll, add some spice, and the triangle limit could go up.
+
+## What was wrong
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| ramp "always in the same place" | the lane planner put each ramp within a few px of the last, so a ball that never moved always arrived in its lane | next lane 40–100% of what the ball can cover, left or right: 16 px on average. The ball crosses the platform |
+| a ball that crosses is on the blocks' ground | blocks patrol the other lanes | blocks start only after the ball has had time to land and get across, and there are fewer when it doesn't fit |
+| not enough lateral room, mostly at high speed | steering was a fixed fp/tick, but ticks get shorter as speed goes up | steering scaled by speed / 32: the same sideways distance per px of forward travel at every level |
+| tunnel only a thin band | roof and near ring only, with back-face culling on. Most of it was a back face from the camera | 16 triangles, drawn from both sides |
+| tunnel not solid | walls clamped steering but the mouth was open | a ball wider than the opening at the mouth is a crash |
+| rotation barely noticeable | 12°, 35% of full pads, and it stopped 12 px before the ramp | 16°, 55% of pads of either size, faster, and levels out over the last 60 px so it is flat at takeoff |
+| flat feel | one kind of jump | 25% of ramps half as high again, for a long gap. A coin trail from where the ball arrives to the ramp lane |
+
+## Steps
+
+| # | Step | How | Result |
+|---|---|---|---|
+| 1 | Design | worked out the reach of the ball per px, and where the blocks can start | constants in `demo_course.c` |
+| 2 | Generator | lane span, arrival point, block start, rotation fade, long jump, coin trail | compiles under the repo's strict flags |
+| 3 | Look | `frames` in a new mode that dumps while the ball is in a tunnel | tunnel plainly visible with the ball under it |
+| 4 | Sweep | good and worst-edge policies | good 0 of 40. Worst edge died at tunnel mouths |
+| 5 | Trace | the bots' proportional steering | at speed 192 the gain is 6: it chattered ±2.5 px and missed the 5.5 px mouth. The game was fine: the bots now ask for the sideways move they want, as a stick does |
+| 6 | Rerun | 100 seeds × 18 levels | 0 deaths, 0 fallbacks for both. Never steer and reckless die in 100 of 100 |
+| 7 | Measure | zigzag, triangles, xc16 | ramp shift 16 px average. Triangles peak at 78 of 80 |
+| 8 | Trim | tunnels only drawn within 110 px | peak 76 |
+| 9 | Tests | `test_course` also checks the shift (≥ 10 px on average) and long jumps | 8 of 8 |
+
+## Verification
+
+- Reachability: 100 seeds × 18 levels per policy, 0 deaths, 0 fallback pads. `test_course` runs 24 seeds.
+- Controls: never steering dies in 100 of 100 runs, chasing blocks dies in 100 of 100.
+- Triangles avg 42, max 76 of 80, no drops in 24,000 frames (level 35).
+- xc16 build has no warnings: flash 84%, RAM 82%.
+
+## Engine change
+
+- `RASTER_MAX_TRIS` in `raster.h`, 64 → 80, as invited. It's the one edit to an engine file. It costs 576 B of RAM. `test_raster` passes unchanged (it uses the macro).
+- Going to 96 would take RAM to about 90% and leave little stack.
+
+## Not verified
+
+- Feel again. The numbers to turn: `ROT_AMP`, `ROT_FADE`, `DRIFT_K`, `MEGA_PERCENT` and the 40% / 55% odds in `demo_course.c`, and the `speed / 32` steering scale in `demo_prepare`.
+- Not run on hardware. RAM at 82% is close: the PIC's stack has about 1.4 KB.
+

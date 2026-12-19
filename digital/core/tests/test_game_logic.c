@@ -28,8 +28,9 @@ static ObjectRef contact(bool hazard) {
     return physics_spawn_object(&o).ref;
 }
 
-/* Follow the nearest pickup on the current platform, then run for the next
- * platform once the ramp starts, at the joystick's available steering speed. */
+/* Aim for the ramp lane of the platform the ball is over or flying toward, at the
+ * joystick's available steering speed. A lane is clear of the spikes, and the
+ * coins in it get picked up on the way. */
 static int16_t follow_trail(void) {
     const PhysicsObject *ball = physics_get_player_by_ref(player);
     CoursePad pads[4];
@@ -39,26 +40,8 @@ static int16_t follow_trail(void) {
         ++cur;
     if (cur == n)
         return 0;
-    int target = pads[cur].ramp_base.x;
-    if (ball->body.position.z >= pads[cur].ramp_base.z - pads[cur].ramp_half_d) {
-        if (cur + 1 < n)
-            target = pads[cur + 1].ramp_base.x;
-    } else {
-        const PhysicsObject *next = NULL;
-        for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
-            const PhysicsObject *o = physics_get_object_by_idx(i);
-            if (!o || o->object.kind != PICKUP || o->body.position.z < 0)
-                continue;
-            if (!next || o->body.position.z < next->body.position.z)
-                next = o;
-        }
-        if (next) {
-            int lo = target - PX_TO_FP(10), hi = target + PX_TO_FP(10);
-            target = next->body.position.x;
-            target = target < lo ? lo : target > hi ? hi : target;
-        }
-    }
-    int dx = target - ball->body.position.x;
+    int sp = physics_get_scroll_speed();
+    int dx = (pads[cur].ramp_base.x - ball->body.position.x) * 32 / (sp > 0 ? sp : 64);
     return dx > 27 ? 27 : dx < -27 ? -27 : (int16_t)dx;
 }
 

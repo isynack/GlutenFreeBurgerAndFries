@@ -40,10 +40,11 @@
 #define MAX_FRAME_TIME 200u
 /* The camera looks along the hill from behind and above the ball */
 #define PITCH 14
-#define FOCAL 170
+#define FOCAL 150
 #define CAMERA_UP 26   // camera height above the ball's centre, in px
 #define CAMERA_HEIGHT (CAMERA_UP + 3) // ... above the platform tops
 #define CAMERA_BACK 56
+#define CAMERA_FOLLOW 3 // of 5: how much of the ball's sideways position the camera takes
 #define CLIP_BEHIND 40 // platforms are cut this far behind the ball, off screen
 
 #define DEADZONE_RANGE 16
@@ -62,13 +63,17 @@ static uint16_t s_prev_buttons;
 /* Positions use the same 64 units per world pixel as the physics engine.
  * Platforms and ramps are unit meshes stretched by each model's scale. */
 #define PAD_VIS 4
-#define COIN_VIS 6
+#define COIN_VIS 4
+#define TUNNEL_VIS 2
+#define BLOCK_VIS 3
 enum {
     BALL,
     COIN,
     SLAB = COIN + COIN_VIS,
     WEDGE = SLAB + PAD_VIS,
-    MODEL_COUNT = WEDGE + PAD_VIS
+    TUNNEL = WEDGE + PAD_VIS,
+    BLOCK = TUNNEL + TUNNEL_VIS,
+    MODEL_COUNT = BLOCK + BLOCK_VIS
 };
 static S3L_Scene scene;
 static S3L_Model3D models[MODEL_COUNT];
@@ -86,6 +91,23 @@ static const S3L_Unit wedge_vertices[] = {
     WF, 0, WF,  -WF, 0, WF,  WF, WF, WF, -WF, WF, WF};
 /* right, left, slope x2, back x2 */
 static const S3L_Index wedge_faces[] = {2, 4, 6, 1, 7, 5, 6, 3, 2, 7, 3, 6, 4, 5, 6, 7, 6, 5};
+/* Canopy: a unit tunnel, x -F..F, y 0..F, z -F..F, open at both ends, walls
+ * F/5 and roof F/4 thick. Near ring first (A..H), the same again at the far
+ * end. Only what the camera can see from behind and above is built: the roof
+ * and the near ring. */
+#define TA (S3L_F / 5)
+#define TB (S3L_F / 4)
+static const S3L_Unit tunnel_vertices[] = {
+    -WF, 0, -WF,    -WF, WF, -WF,    WF, WF, -WF,    WF, 0, -WF,
+    -WF + TA, 0, -WF, -WF + TA, WF - TB, -WF, WF - TA, WF - TB, -WF, WF - TA, 0, -WF,
+    -WF, 0, WF,     -WF, WF, WF,     WF, WF, WF,     WF, 0, WF,
+    -WF + TA, 0, WF, -WF + TA, WF - TB, WF, WF - TA, WF - TB, WF, WF - TA, 0, WF};
+/* roof (2), near ring: left wall, roof, right wall (2 each), then the outer
+ * walls (2 each) and inner walls (2 each). Drawn from both sides. */
+static const S3L_Index tunnel_faces[] = {10, 1, 2, 9, 1, 10,  1, 5, 4, 1, 4, 0,
+                                         1, 2, 6, 1, 6, 5,    6, 2, 3, 6, 3, 7,
+                                         0, 1, 9, 0, 9, 8,    3, 2, 10, 3, 10, 11,
+                                         4, 5, 13, 4, 13, 12, 7, 6, 14, 7, 14, 15};
 /* Four triangles per coin keep the full trail within the PIC row rasterizer's
  * 64 triangle budget next to the ball and platforms. A gentle yaw keeps the
  * gold faces readable. */
@@ -119,8 +141,14 @@ void init_core(void) {
     }
     for (unsigned i = SLAB; i < WEDGE; ++i)
         S3L_model3DInit(slab_vertices, 8, slab_faces, 12, &models[i]);
-    for (unsigned i = WEDGE; i < MODEL_COUNT; ++i)
+    for (unsigned i = WEDGE; i < TUNNEL; ++i)
         S3L_model3DInit(wedge_vertices, 8, wedge_faces, 6, &models[i]);
+    for (unsigned i = TUNNEL; i < BLOCK; ++i) {
+        S3L_model3DInit(tunnel_vertices, 16, tunnel_faces, 16, &models[i]);
+        models[i].config.backfaceCulling = 0;
+    }
+    for (unsigned i = BLOCK; i < MODEL_COUNT; ++i)
+        S3L_model3DInit(slab_vertices, 8, slab_faces, 12, &models[i]);
     S3L_sceneInit(models, MODEL_COUNT, &scene);
     scene.camera.focalLength = FOCAL * S3L_F / (SCREEN_WIDTH / 2);
     scene.camera.transform.translation.y = PX_TO_FP(CAMERA_UP);
@@ -191,8 +219,15 @@ static uint16_t shade(S3L_Index model, S3L_Index tri) {
         default: return rgb(24, 84, 122);  // sides
         }
     }
-    /* slope is lit, sides are not */
-    return tri >= 2 && tri < 4 ? rgb(255, 84, 160) : rgb(176, 40, 110);
+    if (model < TUNNEL) /* slope is lit, sides are not */
+        return tri >= 2 && tri < 4 ? rgb(255, 84, 160) : rgb(176, 40, 110);
+    if (model < BLOCK) /* canopy: roof, ring, outer walls, inner walls */
+        return tri < 2 ? rgb(170, 140, 255) : tri < 8 ? rgb(120, 90, 220) : tri < 12 ? rgb(88, 62, 180) : rgb(44, 30, 96);
+    switch (tri / 2u) { /* red blocks: top light, near face bright, sides dark */
+    case 4: return rgb(255, 138, 105);
+    case 0: return rgb(255, 49, 74);
+    default: return rgb(153, 26, 64);
+    }
 }
 
 /* S3L depth to the raster's 16 bits, far depths saturate */
@@ -297,6 +332,7 @@ static void render_frame(void) {
     const PhysicsObject *ball = physics_get_player_by_ref(player_ref);
     for (unsigned i = 0; i < MODEL_COUNT; ++i)
         models[i].config.visible = 0;
+    scene.camera.transform.translation.x = ball ? ball->body.position.x * CAMERA_FOLLOW / 5 : 0;
     if (ball) {
         place(BALL, ball->body.position);
         models[BALL].transform.rotation.x = (distance_fp * 512L / 1206) % S3L_F;
@@ -304,16 +340,25 @@ static void render_frame(void) {
     }
     CoursePad pads[PAD_VIS];
     uint8_t npads = demo_course_pads(pads, PAD_VIS, -PX_TO_FP(CLIP_BEHIND));
+    unsigned tunnels = 0;
     for (uint8_t i = 0; i < npads; ++i) {
         place(SLAB + i, pads[i].center);
         stretch(SLAB + i, pads[i].roll, pads[i].half_w, pads[i].half_h, pads[i].half_d);
         if (pads[i].ramp) {
             place(WEDGE + i, pads[i].ramp_base);
-            stretch(WEDGE + i, pads[i].roll, pads[i].half_w, pads[i].ramp_h,
+            stretch(WEDGE + i, pads[i].roll, pads[i].ramp_half_w, pads[i].ramp_h,
                     pads[i].ramp_half_d);
         }
+        /* a tunnel far ahead is a few pixels: leave it out to save its 16 triangles */
+        if (pads[i].tunnel && tunnels < TUNNEL_VIS &&
+            pads[i].tunnel_base.z - pads[i].tunnel_half_d < PX_TO_FP(110)) {
+            place(TUNNEL + tunnels, pads[i].tunnel_base);
+            stretch(TUNNEL + tunnels, pads[i].roll, pads[i].half_w, pads[i].tunnel_h,
+                    pads[i].tunnel_half_d);
+            ++tunnels;
+        }
     }
-    unsigned coin = COIN;
+    unsigned coin = COIN, block = BLOCK;
     for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
         const PhysicsObject *obj = physics_get_object_by_idx(i);
         if (obj && obj->object.kind == PICKUP && coin < SLAB) {
@@ -321,6 +366,16 @@ static void render_frame(void) {
             models[coin].transform.rotation.y =
                 S3L_sin(obj->body.position.z / 8) / 10;
             ++coin;
+        }
+        if (obj && obj->object.kind == BARRIER && block < MODEL_COUNT) {
+            /* A block 7 px wide standing on the surface. Its collider is a sphere
+             * centred 3 px above it. */
+            Vector3 at = obj->body.position;
+            at.y = (int16_t)(at.y - PX_TO_FP(1) / 2);
+            place(block, at);
+            models[block].transform.scale.x = models[block].transform.scale.z = PX_TO_FP(4);
+            models[block].transform.scale.y = PX_TO_FP(4);
+            ++block;
         }
     }
     S3L_newFrame();

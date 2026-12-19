@@ -16,7 +16,7 @@
 #include <stdint.h>
 
 /* Maximum triangles per frame. Extras are dropped (and counted) */
-#define RASTER_MAX_TRIS 64
+#define RASTER_MAX_TRIS 80
 
 /* Color of the pixels that are not covered by any triangle */
 #define RASTER_BG_COLOR 0x0000u

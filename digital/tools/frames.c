@@ -1,9 +1,10 @@
 /* Real core_frame() driven by a competent steering policy; dumps chosen frames as PPM.
- * usage: frames <prefix> <frames> [snap_from snap_count snap_step]
+ * usage: frames <prefix> <frames> [snap_from snap_count snap_step]   (snap_from -2: dump frames while the ball is in a tunnel)
  * Built with TRI_STATS (build.sh frames-stats) it also reports triangles per frame and per model. */
 #include "audio.h"
 #include "demo_course.h"
 #include "physics.h"
+#include "raster.h"
 #include "platform.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -40,9 +41,8 @@ static int steer_policy(void) {
     CoursePad p[4]; uint8_t n = demo_course_pads(p, 4, -PX_TO_FP(60));
     int cur = -1; for (int i = 0; i < n; i++) if (p[i].center.z + p[i].half_d > 0) { cur = i; break; }
     if (cur < 0) return 0;
-    int here = p[cur].ramp_base.x, there = cur + 1 < n ? p[cur + 1].ramp_base.x : here;
-    int target = ball->body.position.z >= p[cur].ramp_base.z - p[cur].ramp_half_d ? there : here;
-    int d = target - ball->body.position.x; return d > 27 ? 27 : d < -27 ? -27 : d;
+    int target = p[cur].ramp_base.x; /* the ramp lane of the platform the ball is over or flying toward */
+    int sp = physics_get_scroll_speed(); int d = (target - ball->body.position.x) * 32 / (sp > 0 ? sp : 64); return d > 27 ? 27 : d < -27 ? -27 : d;
 }
 int main(int argc, char **argv) {
     const char *prefix = argv[1]; int frames = atoi(argv[2]); int snap_from = argc > 3 ? atoi(argv[3]) : -1, snap_n = argc > 4 ? atoi(argv[4]) : 0, snap_step = argc > 5 ? atoi(argv[5]) : 1;
@@ -59,6 +59,8 @@ int main(int argc, char **argv) {
         if (g_tri_attempts > max_t) max_t = g_tri_attempts;
         if (raster_dropped()) dropped_frames++;
         sum += g_tri_attempts; total++; for (int k = 0; k < 4; k++) { csum[k] += g_cls[k]; if (g_cls[k] > cmax[k]) cmax[k] = g_cls[k]; }
+        static int tun_shots; static int tun_gap;
+        if (snap_from == -2 && demo_course_in_tunnel() && tun_shots < snap_n && (tun_gap++ % snap_step) == 0) { char n[256]; snprintf(n, sizeof n, "%s_%04d.ppm", prefix, i); dump(n); tun_shots++; }
         if (snap_from >= 0 && i >= snap_from && i < snap_from + snap_n * snap_step && (i - snap_from) % snap_step == 0) { char n[256]; snprintf(n, sizeof n, "%s_%04d.ppm", prefix, i); dump(n); }
         if (demo_state()->phase != GAME_RUNNING) { printf("DIED at frame %d phase %d\n", i, demo_state()->phase); break; }
     }
@@ -67,5 +69,5 @@ int main(int argc, char **argv) {
     puts("(triangle counts need: build.sh frames-stats)");
 #endif
     printf("per model (avg/max): ball %.1f/%u  coins %.1f/%u  slabs %.1f/%u  ramps %.1f/%u\n", (double)csum[0]/total, cmax[0], (double)csum[1]/total, cmax[1], (double)csum[2]/total, cmax[2], (double)csum[3]/total, cmax[3]);
-    printf("frames=%lu triangles/frame avg=%.1f max=%u (cap 64), frames with drops=%u, coins=%u level=%u\n", total, (double)sum / (double)total, max_t, dropped_frames, (unsigned)demo_state()->coins, demo_state()->progress.level);
+    printf("frames=%lu triangles/frame avg=%.1f max=%u (cap %d), frames with drops=%u, coins=%u level=%u\n", total, (double)sum / (double)total, max_t, RASTER_MAX_TRIS, dropped_frames, (unsigned)demo_state()->coins, demo_state()->progress.level);
 }

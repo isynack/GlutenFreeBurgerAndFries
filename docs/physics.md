@@ -40,7 +40,7 @@ flowchart LR
 ## Scrolling
 
 - The ball stays at z=0. Every non-inactive object gets `z -= world.speed` each tick, so the course moves toward the camera.
-- The course also rises along a hill: coins are given `vy = -(speed >> 4)`. Platform data follows the same numbers (see [course-generation.md](course-generation.md)).
+- The course also rises along a hill: coins are given `vy = -(speed >> 4)`. Blocks are given the velocity that reaches their next position on the pad. Platform data follows the same numbers (see [course-generation.md](course-generation.md)).
 - `physics_set_scroll_speed` is driven by `game_physics` (0 when not running).
 
 ## Tick
@@ -57,7 +57,8 @@ flowchart LR
 |---|---|---|---|
 | Ball | ACTIVE, gravity | sphere r=3 | n/a |
 | Coin | GHOST | sphere r=3 | PICKUP |
+| Block | GHOST, moved by velocity each tick | sphere r=3 | BARRIER |
 
 - Platforms and ramps are **not** physics objects. The ball is held on them from `demo_prepare()` by setting its velocity, because the engine's sphere contact test isn't reliable enough for that. See [collision.md](collision.md#known-limits).
-- Coins are GHOSTs. They never push the ball, they only show up in the hit list.
+- Coins and blocks are GHOSTs. They never push the ball, they only show up in the hit list. Sphere against sphere is exact, so a block hit is reliable, unlike a box.
 - The ball rests at y≈0 and creeps up with the pad it's on. Past the edge of a pad it falls, and `y ≥ 16px` triggers `GAME_FALL`.

@@ -32,9 +32,11 @@ if what == "tris":
     ])
 else:
     patch("demo_course.c", [
-        ("static bool jump_window(", "unsigned long g_iters, g_calls, g_max_call;\nstatic bool jump_window("),
-        ("    int32_t h0 = PX32(ramp_h) + PX32(BALL_R) + 13;", "    unsigned long start_iters = g_iters; g_calls++;\n    int32_t h0 = PX32(ramp_h) + PX32(BALL_R) + 13;"),
-        ("        v -= GRAVITY;\n        h += v;\n        dz += speed;\n        if (h > best) {", "        g_iters++; v -= GRAVITY;\n        h += v;\n        dz += speed;\n        if (h > best) {"),
-        ("            v -= GRAVITY;\n            h += v;\n            dz += speed;\n            int32_t bottom", "            g_iters++; v -= GRAVITY;\n            h += v;\n            dz += speed;\n            int32_t bottom"),
-        ("    return found && w->hi >= GAP_MIN + 4;", "    if (g_iters - start_iters > g_max_call) g_max_call = g_iters - start_iters;\n    return found && w->hi >= GAP_MIN + 4;"),
+        ("static int32_t fly(", "unsigned long g_iters, g_calls, g_max_call;\nstatic int32_t fly("),
+        ("        v -= GRAVITY;\n        h += v;\n        dz += speed;\n        int32_t bottom",
+         "        g_iters++; v -= GRAVITY;\n        h += v;\n        dz += speed;\n        int32_t bottom"),
+        ("    bool found = false;\n    w->lo = w->hi = 0;",
+         "    unsigned long start_iters = g_iters; g_calls++;\n    bool found = false;\n    w->lo = w->hi = 0;"),
+        ("    return found && w->hi >= GAP_MIN + 4;",
+         "    if (g_iters - start_iters > g_max_call) g_max_call = g_iters - start_iters;\n    return found && w->hi >= GAP_MIN + 4;"),
     ])

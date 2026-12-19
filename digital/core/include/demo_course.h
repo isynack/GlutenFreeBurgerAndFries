@@ -18,10 +18,13 @@ void demo_game_over_row(uint8_t y, uint16_t *line);
 typedef struct {
     Vector3 center;                /* middle of the slab */
     fp6_t half_w, half_h, half_d;  /* slab half extents */
-    angle_t roll;                  /* about z, same as RigidBody.roll */
-    bool ramp;                     /* a wedge sits on the far end of the top */
+    angle_t roll;                  /* about z, same as RigidBody.roll. Changes on rotating platforms */
+    bool ramp;                     /* a wedge sits on the far end of the top, in one lane */
     Vector3 ramp_base;             /* middle of the wedge's base, on the top surface */
-    fp6_t ramp_h, ramp_half_d;     /* wedge height, half length */
+    fp6_t ramp_h, ramp_half_w, ramp_half_d; /* wedge height, half width, half length */
+    bool tunnel;                   /* a canopy over part of the top */
+    Vector3 tunnel_base;           /* its middle, on the top surface at the centre line */
+    fp6_t tunnel_h, tunnel_half_d; /* height above the top, half length */
 } CoursePad;
 
 /* Platforms in front of z_clip, nearest first. A platform is cut at z_clip, so
@@ -31,4 +34,6 @@ uint8_t demo_course_pads(CoursePad *out, uint8_t max, fp6_t z_clip);
 void demo_course_seed(uint16_t seed);
 /* Pads planned without proof the ball can reach them, since demo_start */
 uint16_t demo_course_fallbacks(void);
+/* The ball is inside a tunnel (between its walls) */
+bool demo_course_in_tunnel(void);
 #endif

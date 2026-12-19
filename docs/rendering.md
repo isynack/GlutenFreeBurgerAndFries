@@ -23,7 +23,10 @@ flowchart TD
 ## Camera
 
 - Looks along the hill from behind and above the ball: pitch 14 (S3L units, ~10°), focal 150, 26 px above the ball, 56 px behind.
-- It follows the ball sideways, 3/5 of the way (`CAMERA_FOLLOW`), so wide platforms and ramp lanes stay in view. The grid backdrop is static.
+- It follows the ball sideways, 3/5 of the way (`CAMERA_FOLLOW`), so wide platforms and ramp lanes stay in view.
+- It rides with the ball's **height**, 3/5 of the way, and late: each frame it closes a quarter of the gap. That hides the creep up a platform (a pad rises under the ball by L/8 px) and keeps the drops. Landing on the next platform, 15–40 px lower, the ball drops through the view and the camera catches up. That is most of what makes it feel like going down a hill.
+- A boost opens the field of view (the focal length shrinks by up to 20% over 30 ticks).
+- The grid backdrop scrolls: its horizontal lines come toward the camera at the speed of the platforms, so there is always motion. Its vertical lines and horizon stay put.
 - The horizon is computed from the pitch (`FOCAL * tan(PITCH)`), row ~38. The track's far end sits below it, which is what makes it read as a descent.
 - The ball sits low on the screen. There's lots of room to see what's coming.
 
@@ -32,7 +35,7 @@ flowchart TD
 | Model | Count | Mesh | Notes |
 |---|---|---|---|
 | Ball | 1 | icosphere, 20 tris | alternating facet colours so the spin reads |
-| Coin | 4 | hexagon fan, 4 tris | no backface culling, yaw wobbles with `sin(z/8)` |
+| Coin | 6 | diamond, 2 tris | seen from both sides, yaw wobbles with `sin(z/8)`. The nearest 6 get a model. Air coins are drawn a third bigger |
 | Slab | 4 | unit cube, 12 tris | stretched by `scale` = half extents (24 or 8 px wide), rotated by roll |
 | Wedge | 4 | cube with its near top edge dropped, 6 tris | the ramp, one lane wide, at its lane, same roll as its slab |
 | Tunnel | 2 | U-profile, 16 tris, no culling | roof, near ring, outer and inner walls. Visible from both sides |
@@ -42,7 +45,7 @@ flowchart TD
 - Roll: physics `angle_t` (65536 = turn) → S3L (512 = turn) with `(roll + 64) >> 7`, same sign. Checked against the physics rotation to within 1 px, including rotating pads (`rollcheck`).
 - Slabs, wedges and tunnels come from `demo_course_pads()`. A slab is cut 40 px behind the ball (`CLIP_BEHIND`) so no triangle crosses the near plane. S3L is built with `S3L_NEAR_CROSS_STRATEGY 0`, which drops any triangle that does. The cut is below the bottom of the screen.
 - A tunnel is cut 8 px ahead of the ball, so while the ball is in it the mouth stays just ahead and the roof never hides the ball. An earlier version had only the roof and near ring, with culling on, and from the camera most of it was a back face: it showed as a thin band. Drawing both sides fixes that.
-- Triangle budget: `RASTER_MAX_TRIS` is **80** (was 64, in `raster.h`: 36 B of RAM per triangle). Extras are dropped silently (`raster_dropped()`). Measured over 24,000 frames (level 35): avg 42, max 76, no drops. Tunnels (16) and blocks (up to 6 visible each) use the most. Coins are 4 slots of hexagons, and a tunnel isn't drawn until it's within 110 px.
+- Triangle budget: `RASTER_MAX_TRIS` is **80** (was 64, in `raster.h`: 36 B of RAM per triangle). Extras are dropped silently (`raster_dropped()`). Measured over 24,000 frames (level 35): avg 36, max 71, no drops. Tunnels (16) and blocks (up to 6 visible each) use the most. Coins are diamonds (2 triangles), and a tunnel isn't drawn until it's within 110 px.
 
 ## Rasterizer (`raster.c`)
 

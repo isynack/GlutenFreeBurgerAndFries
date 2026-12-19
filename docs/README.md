@@ -12,6 +12,7 @@ The core is platform-agnostic C under `digital/core`. `main.c` is the glue: it o
 | [collision.md](collision.md) | closest-point collision checks, and where they fall short |
 | [course-generation.md](course-generation.md) | platforms, hill, ramps, gaps, reachability |
 | [rendering.md](rendering.md) | S3L → row rasterizer, camera, platforms, HUD, death screen |
+| [reachability.md](reachability.md) | how "always reachable" is planned and checked |
 | [platform.md](platform.md) | `platform.h` boundary, SDL vs PIC24 |
 | [process.md](process.md) | how the hill course was built and checked |
 | [tools.md](tools.md) | the programs in `digital/tools/` |
@@ -65,9 +66,11 @@ flowchart TD
 - The game is a ball rolling down a hill of platforms. The ball is stationary in z. Platforms scroll toward it, rise 1 px per 16 px, and each has a ramp at its far end in one lane. The next ramp is a lane or two away, so the ball has to cross the platform.
 - Platforms are full (three lanes, moving blocks) or third size (one lane, no blocks, sometimes a tunnel). More than half swing in roll, and the ball slides to the low side.
 - Steering is scaled with the game's speed (`demo_prepare`), so the ball slides the same distance per px of forward travel at every level.
-- Platforms aren't physics objects. The ball is held on them by writing its velocity in `demo_prepare()`. See [collision.md](collision.md#known-limits) for why. Coins and blocks are.
+- Platforms aren't physics objects. The ball is held on them by writing its velocity in `demo_prepare()`. See [collision.md](collision.md#known-limits) for why. Each has a physics anchor, and coins, air coins and blocks are its children, so they follow its position and roll.
+- A ramp throws the ball: coming off the top its upward speed is × 8/5, so gaps average 45 px at level 1 and 146 px at max speed. Three bigger air coins hang on the arc, worth two each. The walls of a tunnel kill.
 - `game_after_physics_with_events(..., coin, barrier)`: `main.c` passes `DEMO_COIN`/`DEMO_DEATH` through it, so they're debug injection into the real logic path. A crash into a platform, ramp or tunnel mouth comes in the same way. A block comes from the hit list.
 - `distance_fp` is a `uint16_t` that wraps. It drives only the ball's spin, not gameplay.
-- Triangle budget: 80 per frame (`RASTER_MAX_TRIS`, raised from 64). Measured max is 76 over 24,000 frames. Check `raster_dropped()` if geometry flickers.
-- PIC24 build: 84% flash, 82% RAM. RAM is the one to watch: the triangle buffer is 2.9 KB.
+- Triangle budget: 80 per frame (`RASTER_MAX_TRIS`, raised from 64). Measured max is 71 over 24,000 frames. Check `raster_dropped()` if geometry flickers.
+- The hill is 1 in 8 and the camera rides with the ball's height, late, so landing on the next platform is a drop. The grid scrolls.
+- PIC24 build: 85% flash, 85% RAM, about 1.2 KB of stack headroom. RAM is the one to watch: the triangle buffer is 2.9 KB.
 - `test_course` plays 18 levels with good, worst-case, no and reckless steering. It's what backs the "always reachable" guarantee.

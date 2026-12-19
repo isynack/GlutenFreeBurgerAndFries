@@ -24,7 +24,7 @@ Returns at most one `GameCue` per tick.
 | Thing | Behavior |
 |---|---|
 | Death | phase → `GAME_BARRIER` (block, or crash into a platform, ramp or tunnel) or `GAME_FALL`, clears pending coins, returns `CUE_DEATH` |
-| Coins | `coins` saturates at `UINT32_MAX` |
+| Coins | `coins` saturates at `UINT32_MAX`. The bigger air coins (collider radius over 3 px) count two: `game_physics` adds 2 for them |
 | Coin sfx | `pending_coins` is capped at 8. One `CUE_COIN` plays per 8 quiet ticks (`COIN_TICKS`), so a pickup burst becomes a stream of blips |
 | Level up | `level_tick`: every `LEVEL_TICKS` (20000/16 = 1250 ticks), `level++` and `speed += 8` (64 → 192 cap) |
 | Level cue | `CUE_LEVEL` sets `quiet_ticks = 25` (`JINGLE_TICKS`), which suppresses coin sfx during the jingle |

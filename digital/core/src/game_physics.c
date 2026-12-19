@@ -27,7 +27,7 @@ GameCue game_after_physics_with_events(GameState *game, PlayerRef player,
         for (uint8_t i = 0; i < count; ++i) {
             const PhysicsObject *obj = physics_get_object_by_ref(hits[i]);
             if (obj && obj->object.kind == PICKUP && physics_despawn_object(hits[i]))
-                ++pickups;
+                pickups = (uint8_t)(pickups + (obj->object.collider.shape.sphere.radius > PX_TO_FP(3) ? 2 : 1)); /* air coins are bigger, and worth two */
         }
     }
     GameCue cue = game_step(game, pickups, barrier, fell);

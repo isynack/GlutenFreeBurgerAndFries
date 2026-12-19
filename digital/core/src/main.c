@@ -39,12 +39,17 @@
 #define DELTA_TIME LEVEL_TICK_MS
 #define MAX_FRAME_TIME 200u
 /* The camera looks along the hill from behind and above the ball */
-#define PITCH 14
+#define PITCH 12
 #define FOCAL 150
-#define CAMERA_UP 26   // camera height above the ball's centre, in px
+#define CAMERA_UP 26 // camera height above the ball's centre, in px
 #define CAMERA_HEIGHT (CAMERA_UP + 3) // ... above the platform tops
 #define CAMERA_BACK 56
-#define CAMERA_FOLLOW 3 // of 5: how much of the ball's sideways position the camera takes
+#define CAMERA_FOLLOW                                                          \
+    3 // of 5: how much of the ball's sideways position the camera takes
+#define CAMERA_RISE 3  // of 5: how much of the ball's height the camera takes
+#define BOOST_TICKS 30 // must match boost_ticks in demo_course.c
+#define ZOOM_OUT 10    // percent the focal length shrinks at the boost peak
+#define ZOOM_PEAK 5    // ticks to reach the peak; the rest is the ease back
 #define CLIP_BEHIND 40 // platforms are cut this far behind the ball, off screen
 
 #define DEADZONE_RANGE 16
@@ -63,7 +68,7 @@ static uint16_t s_prev_buttons;
 /* Positions use the same 64 units per world pixel as the physics engine.
  * Platforms and ramps are unit meshes stretched by each model's scale. */
 #define PAD_VIS 4
-#define COIN_VIS 4
+#define COIN_VIS 6
 #define TUNNEL_VIS 2
 #define BLOCK_VIS 3
 enum {
@@ -86,11 +91,12 @@ static const S3L_Index slab_faces[] = {S3L_CUBE_TRIANGLES};
 /* The same cube with its near top edge dropped to the base: a ramp that
  * climbs along +z, from y = 0 to y = S3L_F. */
 #define WF S3L_F
-static const S3L_Unit wedge_vertices[] = {
-    WF, 0, -WF, -WF, 0, -WF, WF, 0, -WF, -WF, 0, -WF,
-    WF, 0, WF,  -WF, 0, WF,  WF, WF, WF, -WF, WF, WF};
+static const S3L_Unit wedge_vertices[] = {WF,  0,   -WF, -WF, 0,  -WF, WF, 0,
+                                          -WF, -WF, 0,   -WF, WF, 0,   WF, -WF,
+                                          0,   WF,  WF,  WF,  WF, -WF, WF, WF};
 /* right, left, slope x2, back x2 */
-static const S3L_Index wedge_faces[] = {2, 4, 6, 1, 7, 5, 6, 3, 2, 7, 3, 6, 4, 5, 6, 7, 6, 5};
+static const S3L_Index wedge_faces[] = {2, 4, 6, 1, 7, 5, 6, 3, 2,
+                                        7, 3, 6, 4, 5, 6, 7, 6, 5};
 /* Canopy: a unit tunnel, x -F..F, y 0..F, z -F..F, open at both ends, walls
  * F/5 and roof F/4 thick. Near ring first (A..H), the same again at the far
  * end. Only what the camera can see from behind and above is built: the roof
@@ -98,29 +104,32 @@ static const S3L_Index wedge_faces[] = {2, 4, 6, 1, 7, 5, 6, 3, 2, 7, 3, 6, 4, 5
 #define TA (S3L_F / 5)
 #define TB (S3L_F / 4)
 static const S3L_Unit tunnel_vertices[] = {
-    -WF, 0, -WF,    -WF, WF, -WF,    WF, WF, -WF,    WF, 0, -WF,
-    -WF + TA, 0, -WF, -WF + TA, WF - TB, -WF, WF - TA, WF - TB, -WF, WF - TA, 0, -WF,
-    -WF, 0, WF,     -WF, WF, WF,     WF, WF, WF,     WF, 0, WF,
-    -WF + TA, 0, WF, -WF + TA, WF - TB, WF, WF - TA, WF - TB, WF, WF - TA, 0, WF};
+    -WF,     0,   -WF,     -WF,     WF,       -WF,     WF,  WF,
+    -WF,     WF,  0,       -WF,     -WF + TA, 0,       -WF, -WF + TA,
+    WF - TB, -WF, WF - TA, WF - TB, -WF,      WF - TA, 0,   -WF,
+    -WF,     0,   WF,      -WF,     WF,       WF,      WF,  WF,
+    WF,      WF,  0,       WF,      -WF + TA, 0,       WF,  -WF + TA,
+    WF - TB, WF,  WF - TA, WF - TB, WF,       WF - TA, 0,   WF};
 /* roof (2), near ring: left wall, roof, right wall (2 each), then the outer
  * walls (2 each) and inner walls (2 each). Drawn from both sides. */
-static const S3L_Index tunnel_faces[] = {10, 1, 2, 9, 1, 10,  1, 5, 4, 1, 4, 0,
-                                         1, 2, 6, 1, 6, 5,    6, 2, 3, 6, 3, 7,
-                                         0, 1, 9, 0, 9, 8,    3, 2, 10, 3, 10, 11,
-                                         4, 5, 13, 4, 13, 12, 7, 6, 14, 7, 14, 15};
-/* Four triangles per coin keep the full trail within the PIC row rasterizer's
- * 64 triangle budget next to the ball and platforms. A gentle yaw keeps the
- * gold faces readable. */
-static const S3L_Unit coin_vertices[] = {
-    192,  0, 0, 96,  166, 0, -96, 166, 0,
-    -192, 0, 0, -96, -166, 0, 96, -166, 0};
-static const S3L_Index coin_faces[] = {0, 1, 2, 0, 2, 3, 0, 3, 4, 0, 4, 5};
+static const S3L_Index tunnel_faces[] = {
+    10, 1, 2,  9,  1, 10, 1,  5, 4,  1,  4, 0, 1,  2, 6,  1,
+    6,  5, 6,  2,  3, 6,  3,  7, 0,  1,  9, 0, 9,  8, 3,  2,
+    10, 3, 10, 11, 4, 5,  13, 4, 13, 12, 7, 6, 14, 7, 14, 15};
+/* A coin is a diamond, two triangles, seen from both sides. A gentle yaw keeps
+ * the gold face readable. */
+static const S3L_Unit coin_vertices[] = {192,  0, 0, 0, 192,  0,
+                                         -192, 0, 0, 0, -192, 0};
+static const S3L_Index coin_faces[] = {0, 1, 2, 0, 2, 3};
 static uint16_t distance_fp;
+static int32_t camera_y; // smoothed camera height, S3L units
+static bool camera_fresh;
 static PlayerRef player_ref;
 
 static void start_run(void) {
     requests = 0;
     distance_fp = 0;
+    camera_fresh = true;
     game_reset(&game);
     if (!demo_start(&player_ref)) {
         game.phase = GAME_ERROR;
@@ -136,7 +145,7 @@ void init_core(void) {
     start_run();
     S3L_model3DInit(ball_vertices, 12, ball_faces, 20, &models[BALL]);
     for (unsigned i = COIN; i < SLAB; ++i) {
-        S3L_model3DInit(coin_vertices, 6, coin_faces, 4, &models[i]);
+        S3L_model3DInit(coin_vertices, 4, coin_faces, 2, &models[i]);
         models[i].config.backfaceCulling = 0;
     }
     for (unsigned i = SLAB; i < WEDGE; ++i)
@@ -151,6 +160,7 @@ void init_core(void) {
         S3L_model3DInit(slab_vertices, 8, slab_faces, 12, &models[i]);
     S3L_sceneInit(models, MODEL_COUNT, &scene);
     scene.camera.focalLength = FOCAL * S3L_F / (SCREEN_WIDTH / 2);
+    camera_y = PX_TO_FP(CAMERA_UP);
     scene.camera.transform.translation.y = PX_TO_FP(CAMERA_UP);
     scene.camera.transform.translation.z = -PX_TO_FP(CAMERA_BACK);
     scene.camera.transform.rotation.x = -PITCH;
@@ -214,19 +224,29 @@ static uint16_t shade(S3L_Index model, S3L_Index tri) {
     }
     if (model < WEDGE) {
         switch (tri / 2u) {
-        case 4: return rgb(70, 235, 200);  // top
-        case 0: return rgb(30, 130, 150);  // near end
-        default: return rgb(24, 84, 122);  // sides
+        case 4:
+            return rgb(70, 235, 200); // top
+        case 0:
+            return rgb(30, 130, 150); // near end
+        default:
+            return rgb(24, 84, 122); // sides
         }
     }
     if (model < TUNNEL) /* slope is lit, sides are not */
         return tri >= 2 && tri < 4 ? rgb(255, 84, 160) : rgb(176, 40, 110);
     if (model < BLOCK) /* canopy: roof, ring, outer walls, inner walls */
-        return tri < 2 ? rgb(170, 140, 255) : tri < 8 ? rgb(120, 90, 220) : tri < 12 ? rgb(88, 62, 180) : rgb(44, 30, 96);
-    switch (tri / 2u) { /* red blocks: top light, near face bright, sides dark */
-    case 4: return rgb(255, 138, 105);
-    case 0: return rgb(255, 49, 74);
-    default: return rgb(153, 26, 64);
+        return tri < 2    ? rgb(170, 140, 255)
+               : tri < 8  ? rgb(120, 90, 220)
+               : tri < 12 ? rgb(88, 62, 180)
+                          : rgb(44, 30, 96);
+    switch (tri /
+            2u) { /* red blocks: top light, near face bright, sides dark */
+    case 4:
+        return rgb(255, 138, 105);
+    case 0:
+        return rgb(255, 49, 74);
+    default:
+        return rgb(153, 26, 64);
     }
 }
 
@@ -267,6 +287,7 @@ static int32_t floor_z(int32_t sn, int32_t cs, int dy, int32_t ray) {
  * scene camera, mirrored about the horizon for the ceiling. The models are
  * rasterized over it. */
 #define GRID 16 // world pixels between grid lines
+#define GRID_SCROLL_DIV 4
 static void grid_row(uint8_t y, uint16_t *line) {
     const int32_t sn = S3L_sin(PITCH), cs = S3L_cos(PITCH);
     /* Row where the camera pitch puts the horizon */
@@ -280,15 +301,21 @@ static void grid_row(uint8_t y, uint16_t *line) {
     uint8_t hline = gy == horizon;
     uint16_t spacing = 0;
     if (gray > 0) {
-        spacing = (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
+        spacing =
+            (uint16_t)((int32_t)GRID * 128 * gray / (CAMERA_HEIGHT * S3L_F));
         if (gabove > 0) {
             int32_t z0 = floor_z(sn, cs, gdy, gray);
             int32_t z1 = floor_z(sn, cs, gdy - 1, gabove);
             /* Past one cell per row, crossings are everywhere: thin them */
             if (z1 - z0 >= GRID * FP_SCALE)
                 hline = (gy & 3) == 0;
-            else
-                hline = z0 / (GRID * FP_SCALE) != z1 / (GRID * FP_SCALE);
+            else {
+                /* the lines come toward the camera at the speed of the
+                 * platforms */
+                int32_t scroll = distance_fp / GRID_SCROLL_DIV;
+                hline = (z0 + scroll) / (GRID * FP_SCALE) !=
+                        (z1 + scroll) / (GRID * FP_SCALE);
+            }
         }
     }
     backdrop_row(line, (uint8_t)(gy - horizon), hline, spacing);
@@ -318,10 +345,14 @@ static void place(unsigned index, Vector3 v) {
     models[index].transform.translation.z = v.z;
 }
 
-/* Physics roll is a binary angle about z with y down. S3L wants 512 to the turn. */
-static S3L_Unit roll_to_s3l(angle_t roll) { return (S3L_Unit)(((int32_t)(int16_t)roll + 64) >> 7); }
+/* Physics roll is a binary angle about z with y down. S3L wants 512 to the
+ * turn. */
+static S3L_Unit roll_to_s3l(angle_t roll) {
+    return (S3L_Unit)(((int32_t)(int16_t)roll + 64) >> 7);
+}
 
-static void stretch(unsigned index, angle_t roll, int32_t sx, int32_t sy, int32_t sz) {
+static void stretch(unsigned index, angle_t roll, int32_t sx, int32_t sy,
+                    int32_t sz) {
     models[index].transform.rotation.z = roll_to_s3l(roll);
     models[index].transform.scale.x = sx;
     models[index].transform.scale.y = sy;
@@ -332,7 +363,33 @@ static void render_frame(void) {
     const PhysicsObject *ball = physics_get_player_by_ref(player_ref);
     for (unsigned i = 0; i < MODEL_COUNT; ++i)
         models[i].config.visible = 0;
-    scene.camera.transform.translation.x = ball ? ball->body.position.x * CAMERA_FOLLOW / 5 : 0;
+    scene.camera.transform.translation.x =
+        ball ? ball->body.position.x * CAMERA_FOLLOW / 5 : 0;
+    /* The camera rides with the ball's height, late: a platform that rises
+     * under it is barely felt, and a drop to the next one is. */
+    int32_t want = PX_TO_FP(CAMERA_UP) -
+                   (ball ? ball->body.position.y * CAMERA_RISE / 5 : 0);
+    camera_y = camera_fresh ? want : camera_y + (want - camera_y) / 4;
+    camera_fresh = false;
+    scene.camera.transform.translation.y = camera_y;
+    /* A boost opens the view out fast, then eases it back in slowly */
+    {
+        const int32_t b = demo_course_boost(); // BOOST_TICKS down to 0
+        const int32_t t = BOOST_TICKS - b;
+        int32_t cut; // percent the focal length is cut by
+        if (t < ZOOM_PEAK) {
+            /* ease-out: 1 - (1 - t/peak)^2 */
+            int32_t r = ZOOM_PEAK - t;
+            cut = ZOOM_OUT * (ZOOM_PEAK * ZOOM_PEAK - r * r) /
+                  (ZOOM_PEAK * ZOOM_PEAK);
+        } else {
+            /* smoothstep of b/n, n = ticks left after the peak */
+            const int32_t n = BOOST_TICKS - ZOOM_PEAK;
+            cut = ZOOM_OUT * (b * b * (3 * n - 2 * b)) / (n * n * n);
+        }
+        scene.camera.focalLength =
+            (FOCAL * S3L_F / (SCREEN_WIDTH / 2)) * (100 - cut) / 100;
+    }
     if (ball) {
         place(BALL, ball->body.position);
         models[BALL].transform.rotation.x = (distance_fp * 512L / 1206) % S3L_F;
@@ -343,40 +400,70 @@ static void render_frame(void) {
     unsigned tunnels = 0;
     for (uint8_t i = 0; i < npads; ++i) {
         place(SLAB + i, pads[i].center);
-        stretch(SLAB + i, pads[i].roll, pads[i].half_w, pads[i].half_h, pads[i].half_d);
+        stretch(SLAB + i, pads[i].roll, pads[i].half_w, pads[i].half_h,
+                pads[i].half_d);
         if (pads[i].ramp) {
             place(WEDGE + i, pads[i].ramp_base);
-            stretch(WEDGE + i, pads[i].roll, pads[i].ramp_half_w, pads[i].ramp_h,
-                    pads[i].ramp_half_d);
+            stretch(WEDGE + i, pads[i].roll, pads[i].ramp_half_w,
+                    pads[i].ramp_h, pads[i].ramp_half_d);
         }
-        /* a tunnel far ahead is a few pixels: leave it out to save its 16 triangles */
+        /* a tunnel far ahead is a few pixels: leave it out to save its 16
+         * triangles */
         if (pads[i].tunnel && tunnels < TUNNEL_VIS &&
             pads[i].tunnel_base.z - pads[i].tunnel_half_d < PX_TO_FP(110)) {
             place(TUNNEL + tunnels, pads[i].tunnel_base);
-            stretch(TUNNEL + tunnels, pads[i].roll, pads[i].half_w, pads[i].tunnel_h,
-                    pads[i].tunnel_half_d);
+            /* the inner walls are at the pad's edges: the mesh is a wall
+             * thicker on each side */
+            stretch(TUNNEL + tunnels, pads[i].roll, pads[i].half_w * 5 / 4,
+                    pads[i].tunnel_h, pads[i].tunnel_half_d);
             ++tunnels;
         }
     }
-    unsigned coin = COIN, block = BLOCK;
+    /* The nearest COIN_VIS coins get a model */
+    int16_t coin_z[COIN_VIS];
+    uint8_t coin_obj[COIN_VIS];
+    unsigned coins = 0, block = BLOCK;
     for (uint8_t i = 0; i < MAX_OBJECTS; ++i) {
         const PhysicsObject *obj = physics_get_object_by_idx(i);
-        if (obj && obj->object.kind == PICKUP && coin < SLAB) {
-            place(coin, obj->body.position);
-            models[coin].transform.rotation.y =
-                S3L_sin(obj->body.position.z / 8) / 10;
-            ++coin;
+        if (!obj)
+            continue;
+        if (obj->object.kind == PICKUP) {
+            unsigned at = coins < COIN_VIS ? coins : COIN_VIS;
+            while (at > 0 && coin_z[at - 1] > obj->body.position.z)
+                --at;
+            if (at < COIN_VIS) {
+                for (unsigned j = coins < COIN_VIS ? coins : COIN_VIS - 1;
+                     j > at; --j) {
+                    coin_z[j] = coin_z[j - 1];
+                    coin_obj[j] = coin_obj[j - 1];
+                }
+                coin_z[at] = obj->body.position.z;
+                coin_obj[at] = i;
+            }
+            if (coins < COIN_VIS)
+                ++coins;
         }
-        if (obj && obj->object.kind == BARRIER && block < MODEL_COUNT) {
-            /* A block 7 px wide standing on the surface. Its collider is a sphere
-             * centred 3 px above it. */
+        if (obj->object.kind == BARRIER && block < MODEL_COUNT) {
+            /* A block 7 px wide standing on the surface. Its collider is a
+             * sphere 3 px above it. */
             Vector3 at = obj->body.position;
             at.y = (int16_t)(at.y - PX_TO_FP(1) / 2);
             place(block, at);
-            models[block].transform.scale.x = models[block].transform.scale.z = PX_TO_FP(4);
+            models[block].transform.scale.x = models[block].transform.scale.z =
+                PX_TO_FP(4);
             models[block].transform.scale.y = PX_TO_FP(4);
             ++block;
         }
+    }
+    for (unsigned c = 0; c < coins; ++c) {
+        const PhysicsObject *obj = physics_get_object_by_idx(coin_obj[c]);
+        place(COIN + c, obj->body.position);
+        models[COIN + c].transform.rotation.y =
+            S3L_sin(obj->body.position.z / 8) / 10;
+        /* the air coins are bigger */
+        models[COIN + c].transform.scale.x =
+            models[COIN + c].transform.scale.y =
+                S3L_F * obj->object.collider.shape.sphere.radius / PX_TO_FP(3);
     }
     S3L_newFrame();
 

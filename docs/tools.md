@@ -48,6 +48,7 @@ flowchart LR
 | `jump.py` | Python | Prototype of `jump_window` with the physics integrator: feasible gaps by speed and ramp height |
 | `instrument.py` | Python | Copies `core/src` and adds counters, leaving the real sources alone |
 | `sheet.py` | Python | PPM → 4× PNG, and a 3-column contact sheet |
+| `reach.sh` | sh | The whole reachability check in one command (see [reachability.md](reachability.md)) |
 | `build.sh` | sh | Builds the above |
 
 ## Usage
@@ -56,13 +57,14 @@ flowchart LR
 |---|---|
 | `build/tools/frames out 400 8 24 5` | 400 frames, dumps 24 of them from frame 8, every 5th, as `out_0008.ppm`… |
 | `build/tools/frames out 6000 -2 8 6` | dumps 8 frames (every 6th) taken while the ball is in a tunnel |
-| `build/tools/frames-stats out 24000` | `triangles/frame avg=42.3 max=76 (cap 80), frames with drops=0`. The last class in the per-model line is wedges, tunnels and blocks together |
+| `build/tools/frames-stats out 24000` | `triangles/frame avg=36.1 max=71 (cap 80), frames with drops=0`. The last class in the per-model line is wedges, tunnels and blocks together |
 | `python3 tools/sheet.py --sheet s.png out_*.ppm` | PNGs plus `s.png` |
+| `tools/reach.sh 18 100` | `test_course`, then the sweep with all four policies, then planning cost. Exit 1 if good or worst-edge dies, or if never-steer or reckless survive |
 | `build/tools/sweep 18 80` | `mode 0: 0/80 runs died, 0 fallback pads` (good), then mode 1 (worst edge) |
 | `build/tools/sweep 18 100 0 0 3` | all four modes. Never steer and reckless should die in every run |
 | `build/tools/sweep 18 6 1 5` | last ticks of mode 1, seed 5, with the pad positions |
 | `build/tools/trace 64 2 25 106` | per-tick ball and pad state at a fixed speed |
-| `build/tools/plancost` | `avg/call 681, worst call 2536` |
+| `build/tools/plancost` | `avg/call 1684, worst call 3376` |
 | `build/tools/rollcheck` | `worst mismatch 59.0 fp (= 0.92 px)` |
 | `build/tools/probe_drop 8` | tunnelling map for 8 px thick tiles |
 | `python3 tools/jump.py` | feasible gap range per speed and ramp height |
@@ -72,7 +74,7 @@ flowchart LR
 | Mode | Behaviour |
 |---|---|
 | 0 good | aim for the ramp lane of the platform the ball is over or flying toward |
-| 1 worst edge | the same, but sit 5 px off the lane's centre, away from the next lane |
+| 1 worst edge | the same, but sit 4 px off the lane's centre, away from the next lane |
 | 2 never steer | stick centred |
 | 3 reckless | chase the nearest block |
 

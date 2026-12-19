@@ -40,8 +40,8 @@ static int policy(int mode, const PhysicsObject *b) {
     }
     if (mode == GOOD) return steer_to(b, lane);
     int next = cur + 1 < n ? cp[cur + 1].ramp_base.x : lane;
-    int away = next > lane ? -1 : 1;                 /* 5 px off the lane centre, away from the next lane */
-    return steer_to(b, lane + away * 64 * 5);
+    int away = next > lane ? -1 : 1;                 /* 4 px off the lane centre, away from the next lane */
+    return steer_to(b, lane + away * 64 * 4);
 }
 int main(int argc, char **argv) {
     if (argc > 4) { vmode = atoi(argv[3]); vseed = atoi(argv[4]); }

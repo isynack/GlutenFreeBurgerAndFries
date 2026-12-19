@@ -34,6 +34,8 @@ uint8_t demo_course_pads(CoursePad *out, uint8_t max, fp6_t z_clip);
 void demo_course_seed(uint16_t seed);
 /* Pads planned without proof the ball can reach them, since demo_start */
 uint16_t demo_course_fallbacks(void);
+/* Ticks left of the lift-off boost, for effects (30 down to 0) */
+uint8_t demo_course_boost(void);
 /* The ball is inside a tunnel (between its walls) */
 bool demo_course_in_tunnel(void);
 #endif

@@ -12,8 +12,8 @@ int main(void) {
             const PhysicsObject *b = physics_get_player_by_ref(p);
             CoursePad cp[4]; uint8_t n = demo_course_pads(cp, 4, -PX_TO_FP(60)); int cur = 0;
             for (int i = 0; i < n; i++) if (cp[i].center.z + cp[i].half_d > 0) { cur = i; break; }
-            int tx = (b->body.position.z >= cp[cur].ramp_base.z - cp[cur].ramp_half_d && cur + 1 < n) ? cp[cur+1].ramp_base.x : cp[cur].ramp_base.x;
-            int d = tx - b->body.position.x; d = d > 27 ? 27 : d < -27 ? -27 : d;
+            int tx = cp[cur].ramp_base.x; /* the ramp lane of the pad the ball is over or flying toward */
+            int sp = physics_get_scroll_speed(); int d = (tx - b->body.position.x) * 32 / (sp > 0 ? sp : 64); d = d > 27 ? 27 : d < -27 ? -27 : d;
             demo_prepare(p, (int16_t)d); tick_physics(); game_after_physics_with_events(&g, p, PX_TO_FP(16), false, demo_crashed(p));
             if (g.phase != GAME_RUNNING) break;
         }

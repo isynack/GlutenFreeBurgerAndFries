@@ -15,8 +15,9 @@ sequenceDiagram
     DC->>DC: plan / retire pads, put out coins and blocks
     DC->>PH: coin velocity = rise; retire missed coins
     DC->>DC: advance pad data (z -= speed, y -= rise), turn rotating pads
-    DC->>PH: block velocity = to its next position on its lane
+    DC->>PH: anchors: rise and turn with their pad. blocks: offset changed, they follow the anchor
     DC->>PH: ball velocity: x = steering × speed / 32 + slide + tunnel walls, z restored, y held to pad/ramp surface
+    Note over DC,PH: coming off the top of a wedge, vy × 8/5 (the boost)
     M->>M: distance_fp += speed
     M->>PH: tick_physics()
     M->>GP: game_after_physics_with_events(floor_limit = 16px, coin, barrier = DEBUG or demo_crashed)

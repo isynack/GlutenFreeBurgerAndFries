@@ -171,3 +171,50 @@ Feedback: the tunnels weren't visible and couldn't be hit, the ramp was always i
 - Feel again. The numbers to turn: `ROT_AMP`, `ROT_FADE`, `DRIFT_K`, `MEGA_PERCENT` and the 40% / 55% odds in `demo_course.c`, and the `speed / 32` steering scale in `demo_prepare`.
 - Not run on hardware. RAM at 82% is close: the PIC's stack has about 1.4 KB.
 
+# Round 4: children, a downhill feel, boost, air coins, deadly tunnel walls
+
+Feedback: coins and blocks should be children of the platform, or they clip through it. It still felt like a flat forward game, not downhill. Write up how reachability is checked and save the scripts. Coins in the air after jumps. A boost off the ramps so gaps can be bigger. More fun. Tunnel walls should kill.
+
+## What was wrong
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| coins clipped through a rotating pad | coins were placed once at the surface height and then only moved by velocity. A pad that turns moves the surface | each pad has a physics anchor (a GHOST object at its top-surface centre line that rises and turns with it). Coins and blocks are parented to it, so the engine moves them with its position and roll |
+| blocks need to slide | a parented object ignores its own velocity | change its local offset each tick through `physics_get_object_by_ref_mut()`, which `physics.c` has and `physics.h` leaves out |
+| felt flat, going forward | the hill was 1 in 16 and the camera was fixed, so what moved was a staircase toward you, with the ball creeping up each pad and nothing to show a drop | 1 in 8. The camera rides with the ball's height, late, so landing on the next platform is a drop. The grid scrolls. A boost opens the field of view |
+| gaps were small | launch speed was the ramp's own rise rate | the ball leaves the top of a wedge at × 8/5 of it, in the game and in the planner. Gaps went from about 20–70 px to 45–146 px on average (largest 196) |
+| nothing to collect in a jump | one apex coin | three bigger coins on the arc, worth two each, parented to the pad it jumps from. That pad is kept until they are behind |
+| tunnel walls didn't hurt | they only clamped steering | more than 5.5 px off the centre line, in the mouth or inside, is `GAME_BARRIER`. The mesh is wider so the walls are at the pad's edges |
+
+## Steps
+
+| # | Step | How | Result |
+|---|---|---|---|
+| 1 | Generator | anchors, children, arcs from `arc_samples()`, boost, slope, air coins, tunnel death | compiles under the repo's strict flags |
+| 2 | Renderer | diamond coins, nearest six get a model, camera rides height with a lag, scrolling grid, field of view on boost, wider tunnel | frames show air coins, drops and blocks on tilted pads |
+| 3 | Tests | `test_children`: coins and blocks stay the same distance above the surface of tilted pads. `test_tunnel_walls`: leaning on a wall dies | pass |
+| 4 | Sweep | 100 seeds × 18 levels | 0 deaths, 0 fallbacks, and controls die |
+| 5 | Budgets | `frames-stats`, `plancost`, xc16 | RAM 87%: too much for the stack |
+| 6 | Trim | 6 coin models instead of 8, 5 pads instead of 6 | RAM 85%, 1.2 KB of stack left |
+| 7 | Write up | `reach.sh`, `reachability.md` | the whole check is one command |
+
+## What the checks found
+
+| Found by | Problem | Fix |
+|---|---|---|
+| `test_layout` | a block's clearance from the ramp lane was under 11 px. As children they turn with a tilted pad, which shrinks the 16 px lane spacing by cos(roll) and shifts the height offset sideways, about 1.4 px at 16° | swing ±3 px, not ±4. Clearance 7.6 px from a ball in the lane, contact 6 |
+| `frames-stats`, xc16 | RAM 87% with 8 coin models and 6 pads | 6 and 5 |
+| `plancost` | planning went from 680 to 1,700 iterations per pad: longer flights, gaps to 250 px | accepted, 5–10 ms on the PIC once per pad. Noted |
+| `plancost` itself | its own bot was still pushing a raw 27 and died in 80 platforms | it asks for the move it wants like the others |
+
+## Verification
+
+- Reachability: 100 seeds × 18 levels per policy, 0 deaths, 0 fallback pads. Never steering and chasing blocks die in 100 of 100.
+- `test_course` also checks, with children following tilted pads, air coins (bigger), and tunnel walls killing.
+- Triangles avg 36, max 71 of 80, no drops in 24,000 frames. xc16 build has no warnings: flash 85%, RAM 85%.
+
+## Not verified
+
+- Feel. Whether the camera lag, the 1 in 8 hill and the boost make it read as downhill is a judgement I can't make from still frames: `CAMERA_RISE`, the 1/4 lag, `SLOPE_SHIFT`, `BOOST_NUM/DEN` are the numbers to turn.
+- Not run on hardware. RAM at 85% leaves about 1.2 KB for the stack.
+

@@ -1,10 +1,13 @@
 import math
 G=3  # gravity, fp/tick^2 (physics.h)
+BOOST = 1.6   # the ramp throws the ball: upward speed x this (BOOST_NUM / BOOST_DEN in demo_course.c)
+SLOPE = 8.0   # the hill drops 1 px per this many px (SLOPE_SHIFT)
+
 def flight(s, H, L, drop_px, ramp_len_px=32, R=3.0, s_jit=0):
     """objects frame, heights up-positive in fp (64/px). ball leaves ramp end moving s fp/tick forward.
     returns list of (dz_px_since_launch, ball_bottom_height_px_above_A_top)"""
     m = H/ L
-    vrel = round(H*64/ L * s/64)  # fp/tick: surface rise = H/L * s  (s in fp/tick) -> fp/tick
+    vrel = round(H*64/ L * s/64 * BOOST)  # fp/tick: surface rise = H/L * s  (s in fp/tick) -> fp/tick
     h = (H + R*math.sqrt(1+m*m))*64
     out=[]; dz=0.0
     for t in range(1,400):
@@ -14,8 +17,8 @@ def flight(s, H, L, drop_px, ramp_len_px=32, R=3.0, s_jit=0):
     return out
 def feasible(s, H, L, Lflat, U=2.7, margin=2.0, Lp=80):
     res=[]
-    for G in range(4,200,2):
-        D=(Lp/2+G+Lp/2)/16.0           # B top below A top, px
+    for G in range(4,250,2):
+        D=(Lp/2+G+Lp/2)/SLOPE           # B top below A top, px
         tr=flight(s,H,L,D)
         # edge arrival: ball centre z reaches z_Bf-3  -> dz = G-3 (+ one tick of jitter, s/64)
         dz_edge=G-3+s/64

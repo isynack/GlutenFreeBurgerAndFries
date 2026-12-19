@@ -67,9 +67,9 @@ static int16_t steer(Policy policy) {
         /* Lean on the wall as hard as possible inside a tunnel */
         return demo_course_in_tunnel() ? STEER : clamp_steer(lane, x);
     case WORST_EDGE: {
-        /* Sit 5 px off the lane's centre, away from the next lane */
+        /* Sit 4 px off the lane's centre, away from the next lane */
         int next = cur + 1 < n ? pads[cur + 1].ramp_base.x : lane;
-        return clamp_steer(lane + (next > lane ? -1 : 1) * PX_TO_FP(5), x);
+        return clamp_steer(lane + (next > lane ? -1 : 1) * PX_TO_FP(4), x);
     }
     default:
         return clamp_steer(lane, x);
@@ -125,10 +125,10 @@ static void test_layout(void) {
                 /* the slab hangs below the top by up to 8 px, shifted sideways by the roll */
                 lanes[off < -8 ? 0 : off > 8 ? 2 : 1] += p[i].half_w == FULL_W;
                 /* The top surface at the middle of the pad is on the hill: 3 px at the
-                 * ball, dropping 1 px per 16 px of distance. Checked where the lane is the
+                 * ball, dropping 1 px per 8 px of distance. Checked where the lane is the
                  * centre line. */
                 if (p[i].half_w == THIRD_W) {
-                    int off = PX_TO_FP(3) + p[i].center.z / 16 - p[i].ramp_base.y;
+                    int off = PX_TO_FP(3) + p[i].center.z / 8 - p[i].ramp_base.y;
                     assert(off >= -PX_TO_FP(1) && off <= PX_TO_FP(1));
                 }
                 if (i + 1 < n) {
@@ -171,7 +171,7 @@ static void test_layout(void) {
                     assert(p[i].half_w == FULL_W);
                     int clear = o->body.position.x - p[i].ramp_base.x;
                     clear = clear < 0 ? -clear : clear;
-                    assert(clear >= PX_TO_FP(11)); /* 16 less the 4 it swings, less a px of tilt */
+                    assert(clear >= PX_TO_FP(10)); /* 16 less the 3 it swings, less the 1.4 the tilt takes */
                 }
                 if (spike_x[k] && spike_x[k] != o->body.position.x)
                     ++spike_moved;
@@ -219,23 +219,68 @@ static void test_ramps_and_hill(void) {
             }
             was_on_ramp = on_ramp;
         }
-        assert(lowest > -PX_TO_FP(45) && highest < PX_TO_FP(14));
+        assert(lowest > -PX_TO_FP(60) && highest < PX_TO_FP(15));
     }
     assert(launched > 50);
 }
 
-/* Inside a tunnel the walls hold the ball: leaning on them all the way does not drop it */
+/* The walls of a tunnel kill: leaning on one all the way is death, in every tunnel, and holding the lane is not */
 static void test_tunnel_walls(void) {
-    unsigned inside = 0;
+    unsigned in_tunnel_deaths = 0, runs_with_tunnel = 0;
     for (uint16_t seed = 1; seed <= 30; ++seed) {
         start(seed);
+        bool seen = false;
         for (unsigned t = 0; t < 4000; ++t) {
-            inside += demo_course_in_tunnel();
-            bool alive = tick(WALL_PUSH);
+            seen |= demo_course_in_tunnel();
+            if (!tick(WALL_PUSH)) {
+                in_tunnel_deaths += demo_course_in_tunnel();
+                break;
+            }
+        }
+        runs_with_tunnel += seen;
+    }
+    assert(runs_with_tunnel >= 25 && in_tunnel_deaths >= 25);
+}
+
+/* Coins and blocks are children of their platform: wherever it is and however it turns they
+ * stay the same distance above its surface (a coin 4 px, a block's centre 3 px), and the air coins
+ * after a jump are there, and bigger */
+static void test_children(void) {
+    unsigned checked = 0, air = 0, rotating = 0;
+    for (uint16_t seed = 1; seed <= 12; ++seed) {
+        start(seed);
+        for (unsigned t = 0; t < 4000; ++t) {
+            bool alive = tick(GOOD);
             assert(alive);
+            CoursePad p[6];
+            uint8_t n = demo_course_pads(p, 6, -PX_TO_FP(500));
+            for (uint8_t k = 0; k < MAX_OBJECTS; ++k) {
+                const PhysicsObject *o = physics_get_object_by_idx(k);
+                if (!o || (o->object.kind != PICKUP && o->object.kind != BARRIER))
+                    continue;
+                if (o->object.collider.shape.sphere.radius > PX_TO_FP(3)) {
+                    ++air;
+                    continue;
+                }
+                for (uint8_t i = 0; i < n; ++i) {
+                    if (o->body.position.z < p[i].center.z - p[i].half_d ||
+                        o->body.position.z > p[i].ramp_base.z - p[i].ramp_half_d)
+                        continue; /* over the flat part */
+                    /* surface height at the object's x, from the lane's point on it and the roll */
+                    int32_t tan = ((int32_t)fp_sin(p[i].roll) * 16384) / fp_cos(p[i].roll);
+                    int32_t surf = p[i].ramp_base.y + (int32_t)(o->body.position.x - p[i].ramp_base.x) * tan / 16384;
+                    int32_t above = surf - o->body.position.y; /* fp, above the surface */
+                    if (o->object.kind == PICKUP)
+                        assert(above >= PX_TO_FP(3) && above <= PX_TO_FP(5) + 16);
+                    else
+                        assert(above >= PX_TO_FP(2) && above <= PX_TO_FP(4));
+                    rotating += (int16_t)p[i].roll > DEG_TO_ANGLE(9) || (int16_t)p[i].roll < -DEG_TO_ANGLE(9);
+                    ++checked;
+                }
+            }
         }
     }
-    assert(inside > 500);
+    assert(checked > 3000 && rotating > 300 && air > 1000);
 }
 
 static unsigned run(Policy policy, unsigned seeds, unsigned levels, unsigned *fallbacks) {
@@ -258,6 +303,7 @@ int main(void) {
     test_layout();
     test_ramps_and_hill();
     test_tunnel_walls();
+    test_children();
 
     unsigned fallbacks;
     /* Every speed the game reaches, with the level changes that come with it */

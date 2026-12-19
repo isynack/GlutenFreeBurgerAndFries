@@ -56,9 +56,10 @@ flowchart LR
 | Object | State | Collider | `kind` |
 |---|---|---|---|
 | Ball | ACTIVE, gravity | sphere r=3 | n/a |
-| Coin | GHOST | sphere r=3 | PICKUP |
-| Block | GHOST, moved by velocity each tick | sphere r=3 | BARRIER |
+| Coin | GHOST, child of an anchor | sphere r=3 (air coins r=4) | PICKUP |
+| Anchor | GHOST, rises and turns with its platform | sphere r=1 | TERRAIN |
+| Block | GHOST, child of an anchor, offset changed each tick | sphere r=3 | BARRIER |
 
-- Platforms and ramps are **not** physics objects. The ball is held on them from `demo_prepare()` by setting its velocity, because the engine's sphere contact test isn't reliable enough for that. See [collision.md](collision.md#known-limits).
+- Platforms and ramps are **not** physics objects. Each platform has a small **anchor** object, and coins, air coins and blocks are **parented** to it (`RigidBody.parented`): the engine moves a child to `anchor + R(roll) * local_offset` each tick, after the anchors have moved, so it follows the platform's position and roll. A parented object ignores its own velocity and the scroll. When the anchor goes the children go. Blocks move by having their offset changed through `physics_get_object_by_ref_mut()`, which `physics.c` has and `physics.h` leaves out. The ball is held on them from `demo_prepare()` by setting its velocity, because the engine's sphere contact test isn't reliable enough for that. See [collision.md](collision.md#known-limits).
 - Coins and blocks are GHOSTs. They never push the ball, they only show up in the hit list. Sphere against sphere is exact, so a block hit is reliable, unlike a box.
 - The ball rests at y≈0 and creeps up with the pad it's on. Past the edge of a pad it falls, and `y ≥ 16px` triggers `GAME_FALL`.

@@ -47,8 +47,10 @@
 #define TILE_LEN 12     /* px, pads are built from these */
 #define RAMP_TILES 3
 #define RAMP_LEN (RAMP_TILES * TILE_LEN)
-#define PAD_MAX 4
-#define COURSE_COINS 4
+#define PAD_MAX 5
+#define COURSE_COINS 6
+#define ARC_COINS 3                 /* coins in the air after each jump */
+#define AIR_COIN_R 4                /* px: bigger than the others, and worth two */
 #define BALL_R 3
 #define ROLL_MAX DEG_TO_ANGLE(8)    /* static roll */
 #define ROT_AMP DEG_TO_ANGLE(16)    /* rotating pads swing between +- this, level at the ramp */
@@ -56,25 +58,25 @@
 #define DRIFT_K 64                  /* fp/tick at base speed of slide per unit of tan(roll) */
 #define OBST_MAX 3
 #define OBST_R 3
-#define OBST_AMP 4                  /* px, a spike patrols its lane +- this */
+#define OBST_AMP 3                  /* px, a spike patrols its lane +- this */
 #define TUNNEL_H 14                 /* px, canopy height above the top */
 #define TUNNEL_CLIP 8               /* px, a canopy is drawn from this far ahead of the ball */
 
 /* The hill drops 1 px for every 2^SLOPE_SHIFT px of distance. Objects rise by
  * speed >> SLOPE_SHIFT per tick (remainder carried) to stay on it. */
-#define SLOPE_SHIFT 4
+#define SLOPE_SHIFT 3
 #define PLANE_Y 3 /* px, platform top at the ball's feet (pad 0 centre) */
 
 #define SPAWN_AHEAD 230  /* px, keep pads planned this far ahead */
 #define COIN_AHEAD 120   /* px, put a pad's coins and spikes out when it gets this close */
-#define GONE_BEHIND (-60)
+#define GONE_BEHIND (-60) /* a pad goes once its air coins are this far behind too */
 #define COIN_BEHIND (-20)
 /* A ball that ends a tick this far below a surface was not caught by it: it
  * hit the front of the platform or the side of a ramp. */
 #define SNAP_MAX PX32(4)
 
 #define GAP_MIN 8   /* px */
-#define GAP_MAX 200
+#define GAP_MAX 250
 /* Steering is scaled with the game's speed, so a ball slides sideways by the
  * same distance per px of forward travel at every level. The plan relies on
  * 27/32 px per px (raw steering 27, the slowest full stick in main.c, times
@@ -82,6 +84,10 @@
 #define LAT_NUM 27
 #define LAT_DEN 32
 #define MEGA_PERCENT 25  /* chance of a ramp half as high again, for a long jump */
+/* The ramp throws the ball: leaving its end the ball's upward speed is the
+ * ramp's rise rate times this, so it flies a good deal further. */
+#define BOOST_NUM 8
+#define BOOST_DEN 5
 
 typedef struct {
     int16_t z;         /* front edge */
@@ -92,7 +98,10 @@ typedef struct {
     uint16_t phase;    /* rotating pads: roll = ROT_AMP * sin(phase) */
     int16_t rate;      /* phase per tick, 0 for a fixed pad */
     uint16_t seed;     /* coin and spike layout, 0 for no spikes */
-    int16_t apex_x, apex_dz, apex_h; /* arc coin: x, z past the far end, height */
+    int16_t arc_h[ARC_COINS]; /* air coins: ball centre height above the top, 1/4, 2/4, 3/4 of the way across the gap */
+    int16_t arc_to;    /* ... and the x it is heading for */
+    uint8_t gap;       /* px to the next pad */
+    ObjectRef anchor;  /* physics object the coins and blocks are children of */
     uint8_t tiles;     /* length in tiles, the last RAMP_TILES are the ramp */
     uint8_t ramp_h;    /* px */
     uint8_t id;
@@ -107,10 +116,13 @@ typedef struct {
 typedef struct {
     ObjectRef ref;
     uint8_t pad;       /* Pad.id it patrols */
-    int16_t cx;        /* lane centre */
+    int16_t off;       /* lane centre, from the pad's centre line */
     uint16_t phase;
     int16_t rate;
 } Spike;
+
+/* physics.c has this and doesn't put it in physics.h. Blocks slide by changing their offset from the anchor. */
+PhysicsObject *physics_get_object_by_ref_mut(ObjectRef ref);
 
 static Pad pads[PAD_MAX];
 static uint8_t npads, next_id;
@@ -121,6 +133,8 @@ static bool seeded;
 static uint16_t rise_acc;
 static int16_t rise, last_rise;
 static bool carried; /* the ball is being held on a surface */
+static int32_t last_ramp_frac; /* how far up a wedge it was, Q14, or -1 */
+static uint8_t boost_ticks;
 
 /* debug only: generator fell back to a pad the ball may not be able to reach */
 static uint16_t fallbacks;
@@ -168,11 +182,13 @@ static bool over_pad(const Pad *p, int32_t bx, int32_t bz) {
 }
 
 /* Lowest y the ball centre may have at (bx, bz) if it is over this pad */
-static bool support_target(const Pad *p, int32_t bx, int32_t bz, int32_t *ty) {
+static bool support_target(const Pad *p, int32_t bx, int32_t bz, int32_t *ty, int32_t *ramp_frac) {
     if (!over_pad(p, bx, bz))
         return false;
     int32_t r = bz - p->z - pad_flat(p);
     bool ramp = r > 0 && iabs(bx - lane_x(p)) <= PX32(RAMP_HW);
+    if (ramp_frac)
+        *ramp_frac = ramp ? r * 16384 / PX32(RAMP_LEN) : -1; /* how far up the wedge, Q14 */
     if (ramp) {
         /* On the wedge the height is the lane's centre line, not the tilted
          * surface at the ball's x: steering across a tilted ramp must not
@@ -188,8 +204,6 @@ static bool support_target(const Pad *p, int32_t bx, int32_t bz, int32_t *ty) {
 
 typedef struct {
     int16_t lo, hi;      /* px, gaps that work */
-    int16_t apex_dz;     /* fp, apex past the ramp end */
-    int16_t apex_h;      /* fp, ball centre above the pad's top at the apex */
 } Window;
 
 /*
@@ -210,7 +224,7 @@ typedef struct {
 static int32_t fly(int16_t speed, uint8_t ramp_h, int16_t len_a, int16_t len_b,
                    int16_t flat_b, int32_t u2, int16_t gap) {
     int32_t h = PX32(ramp_h) + PX32(BALL_R) + 13;
-    int32_t v = PX32(ramp_h) * speed / PX32(RAMP_LEN);
+    int32_t v = PX32(ramp_h) * speed / PX32(RAMP_LEN) * BOOST_NUM / BOOST_DEN;
     int32_t dz = 0;
     int32_t drop = (((int32_t)len_a + len_b) / 2 + gap) * (FP_SCALE >> SLOPE_SHIFT);
     int32_t edge_dz = PX32(gap - BALL_R) + speed;
@@ -237,21 +251,6 @@ static bool jump_window(int16_t speed, uint8_t ramp_h, int16_t len_a, int16_t le
     bool found = false;
     w->lo = w->hi = 0;
 
-    int32_t h = PX32(ramp_h) + PX32(BALL_R) + 13;
-    int32_t v = PX32(ramp_h) * speed / PX32(RAMP_LEN);
-    int32_t dz = 0, best = h, best_dz = 0;
-    for (uint16_t t = 0; t < 400 && v > 0; ++t) {
-        v -= GRAVITY;
-        h += v;
-        dz += speed;
-        if (h > best) {
-            best = h;
-            best_dz = dz;
-        }
-    }
-    w->apex_dz = (int16_t)best_dz;
-    w->apex_h = (int16_t)best;
-
     for (int16_t gap = GAP_MIN; gap <= GAP_MAX; gap = (int16_t)(gap + 4)) {
         if (fly(speed, ramp_h, len_a, len_b, flat_b, u2, gap) >= 0) {
             if (!found)
@@ -263,6 +262,24 @@ static bool jump_window(int16_t speed, uint8_t ramp_h, int16_t len_a, int16_t le
         }
     }
     return found && w->hi >= GAP_MIN + 4;
+}
+
+/* Where the ball is as it crosses the gap: its centre's height above the
+ * launching pad's top at 1/4, 2/4 and 3/4 of the way. The air coins go there. */
+static void arc_samples(int16_t speed, uint8_t ramp_h, int16_t gap, int16_t *out) {
+    int32_t h = PX32(ramp_h) + PX32(BALL_R) + 13;
+    int32_t v = PX32(ramp_h) * speed / PX32(RAMP_LEN) * BOOST_NUM / BOOST_DEN;
+    int32_t dz = 0;
+    uint8_t k = 0;
+    for (uint16_t t = 0; t < 600 && k < ARC_COINS; ++t) {
+        v -= GRAVITY;
+        h += v;
+        dz += speed;
+        if (dz >= PX32(gap) * (k + 1) / (ARC_COINS + 1))
+            out[k++] = (int16_t)h;
+    }
+    while (k < ARC_COINS)
+        out[k++] = (int16_t)h;
 }
 
 /* ---- pads ------------------------------------------------------------- */
@@ -307,9 +324,11 @@ static void init_pad(Pad *p, int32_t z, int32_t x, angle_t roll, uint8_t tiles, 
     p->enter_x = (int16_t)x;
     p->seed = random_word();
     p->coins_out = false;
-    p->apex_x = (int16_t)lane_x(p);
-    p->apex_dz = 0;
-    p->apex_h = 0;
+    p->arc_to = (int16_t)lane_x(p);
+    p->gap = 0;
+    for (uint8_t k = 0; k < ARC_COINS; ++k)
+        p->arc_h[k] = 0;
+    p->anchor = INVALID_OBJECT_REF;
     p->y = (int16_t)plane_y(z + pad_len(p) / 2);
 }
 
@@ -327,7 +346,7 @@ static void add_pad(void) {
     angle_t roll = 0;
     int32_t u2 = 0;
     int16_t len_a = (int16_t)(prev->tiles * TILE_LEN);
-    Window w = {0, 0, 0, 0};
+    Window w = {0, 0};
     bool ok = false;
     for (uint8_t attempt = 0; attempt < 3 && !ok; ++attempt) {
         if (attempt) {
@@ -424,67 +443,60 @@ static void add_pad(void) {
             p->tun1 = flat_tiles;
         }
     }
-    /* The previous pad's arc coin floats between the two lanes */
-    prev->apex_x = (int16_t)((lane_x(prev) + lane_x(p)) / 2);
-    prev->apex_dz = w.apex_dz;
-    prev->apex_h = w.apex_h;
+    /* The previous pad's air coins follow the arc across the gap, to where the
+     * ball is expected to arrive */
+    prev->gap = (uint8_t)gap;
+    prev->arc_to = (int16_t)arrive;
+    arc_samples(speed, prev->ramp_h, gap, prev->arc_h);
     ++npads;
 }
 
-static void coin_spot(const Pad *p, uint8_t k, Vector3 *at) {
+/* A coin's place in its pad's frame: sideways along the surface, up from it, and ahead of the front edge */
+static Vector3 coin_local(const Pad *p, uint8_t k) {
     if (k < 3) {
         /* The coins lead from where the ball arrives to the ramp lane; the
-         * side ones are off to a lane on either side of that line */
-        int32_t t = k + 1;
-        int32_t x = p->enter_x + (lane_x(p) - p->enter_x) * t / 4;
+         * first and last are pushed toward a side lane, the risky ones */
+        int32_t x = p->enter_x + (lane_x(p) - p->enter_x) * (k + 1) / 4;
         if (!p->third && k != 1) {
             int32_t o = (int32_t)((p->seed >> (4 * k)) % 3u) - 1;
             x += o * PX32(LANE_OFF) / 2;
         }
-        if (x > p->x + pad_hw(p) - PX32(4))
-            x = p->x + pad_hw(p) - PX32(4);
-        if (x < p->x - pad_hw(p) + PX32(4))
-            x = p->x - pad_hw(p) + PX32(4);
-        at->x = (int16_t)x;
-        at->z = (int16_t)(p->z + pad_flat(p) * (k + 1) / 4);
-        at->y = (int16_t)(surface_y(p, x) - PX32(4));
-    } else {
-        at->x = p->apex_x;
-        at->z = (int16_t)(p->z + pad_len(p) + p->apex_dz);
-        at->y = (int16_t)(surface_y(p, at->x) - p->apex_h);
+        int32_t lim = pad_hw(p) - PX32(4);
+        x = x > p->x + lim ? p->x + lim : x < p->x - lim ? p->x - lim : x;
+        return (Vector3){(int16_t)(x - p->x), (int16_t)-PX32(4), (int16_t)(pad_flat(p) * (k + 1) / 4)};
     }
+    /* In the air past the far end, on the arc the ball takes */
+    uint8_t a = (uint8_t)(k - 3);
+    int32_t x = lane_x(p) + (p->arc_to - lane_x(p)) * (a + 1) / (ARC_COINS + 1);
+    return (Vector3){(int16_t)(x - p->x), (int16_t)-p->arc_h[a],
+                     (int16_t)(pad_len(p) + PX32(p->gap) * (a + 1) / (ARC_COINS + 1))};
 }
 
-static bool spawn_coin(const Vector3 *at) {
+/* A child of the pad's anchor: it follows the anchor's position and roll, so it
+ * stays on the surface however the pad turns */
+static ObjectRef spawn_child(const Pad *p, ObjectState state, int kind, int16_t radius, Vector3 local) {
+    PhysicsObject o = {
+        .object = {.state = state,
+                   .kind = kind,
+                   .collider = {.type = SPHERE, .shape.sphere = {radius}}},
+        .body = {.position = {(int16_t)(p->x + local.x), (int16_t)(p->y + local.y), (int16_t)(p->z + local.z)},
+                 .parented = {.parent = p->anchor, .local_offset = local, .local_roll = 0}}};
+    return physics_spawn_object(&o).ref;
+}
+
+static bool spawn_coin(const Pad *p, uint8_t k) {
     for (uint8_t i = 0; i < COURSE_COINS; ++i) {
         if (physics_get_object_by_ref(coins[i]))
             continue;
-        PhysicsObject c = {
-            .object = {.state = GHOST,
-                       .kind = PICKUP,
-                       .collider = {.type = SPHERE, .shape.sphere = {PX_TO_FP(BALL_R)}}},
-            .body = {.position = *at, .velocity = {0, (int16_t)-rise, 0}}};
-        coins[i] = physics_spawn_object(&c).ref;
+        coins[i] = spawn_child(p, GHOST, PICKUP, k < 3 ? PX_TO_FP(BALL_R) : PX_TO_FP(AIR_COIN_R),
+                               coin_local(p, k));
         return object_ref_is_valid(coins[i]);
     }
     return true; /* all coin models in use: skip this one */
 }
 
-static const Pad *find_pad(uint8_t id) {
-    for (uint8_t i = 0; i < npads; ++i)
-        if (pads[i].id == id)
-            return &pads[i];
-    return NULL;
-}
-
-/* Where a spike is this tick: its lane, swinging +- OBST_AMP */
-static Vector3 spike_at(const Spike *s, const Pad *p, int32_t z) {
-    int16_t x = (int16_t)(s->cx + mul_q14(PX32(OBST_AMP), fp_sin(s->phase)));
-    return (Vector3){x, (int16_t)(surface_y(p, x) - PX32(BALL_R)), (int16_t)z};
-}
-
-/* The planned spikes, each in one of the two lanes the ramp isn't in */
-static bool spawn_spikes(const Pad *p) {
+/* Planned blocks, each in one of the two lanes the ramp isn't in */
+static bool spawn_blocks(const Pad *p) {
     if (p->third || !p->nspikes)
         return true;
     int8_t others[2] = {(int8_t)(p->lane == -1 ? 0 : -1), (int8_t)(p->lane == 1 ? 0 : 1)};
@@ -496,28 +508,41 @@ static bool spawn_spikes(const Pad *p) {
             return true;
         Spike *s = &spikes[slot];
         int8_t lane = others[(p->seed >> (3 + k)) & 1u];
-        s->pad = p->id;
-        s->cx = (int16_t)(p->x + lane * PX32(LANE_OFF));
+        s->off = (int16_t)(lane * PX32(LANE_OFF));
         s->phase = (uint16_t)(p->seed * (k + 3u) * 977u);
         s->rate = (int16_t)(400 + (p->seed >> 5) % 400u);
         if ((p->seed >> (6 + k)) & 1u)
             s->rate = (int16_t)-s->rate;
-        int32_t z = p->z + PX32(p->spike0 + 14 * k);
-        PhysicsObject o = {
-            .object = {.state = GHOST,
-                       .kind = BARRIER,
-                       .collider = {.type = SPHERE, .shape.sphere = {PX_TO_FP(OBST_R)}}},
-            .body = {.position = spike_at(s, p, z)}};
-        s->ref = physics_spawn_object(&o).ref;
+        Vector3 local = {(int16_t)(s->off + mul_q14(PX32(OBST_AMP), fp_sin(s->phase))),
+                         (int16_t)-PX32(BALL_R), (int16_t)PX32(p->spike0 + 14 * k)};
+        s->ref = spawn_child(p, GHOST, BARRIER, PX_TO_FP(OBST_R), local);
         if (!object_ref_is_valid(s->ref))
             return false;
     }
     return true;
 }
 
-/* Keep pads planned ahead, put out coins and spikes for the near ones, retire the ones passed */
+/* The anchor, and what is parented to it: coins, air coins, blocks */
+static bool spawn_group(Pad *p) {
+    PhysicsObject a = {
+        .object = {.state = GHOST,
+                   .collider = {.type = SPHERE, .shape.sphere = {PX_TO_FP(1)}}},
+        .body = {.position = {p->x, p->y, p->z}, .velocity = {0, (int16_t)-rise, 0}, .roll = p->roll}};
+    p->anchor = physics_spawn_object(&a).ref;
+    if (!object_ref_is_valid(p->anchor))
+        return false;
+    p->coins_out = true;
+    for (uint8_t k = 0; k < 3 + ARC_COINS; ++k)
+        if (!spawn_coin(p, k))
+            return false;
+    return spawn_blocks(p);
+}
+
+/* Keep pads planned ahead, put out coins and blocks for the near ones, retire the ones passed */
 static bool service_course(void) {
-    while (npads && pads[0].z + pad_len(&pads[0]) < PX32(GONE_BEHIND)) {
+    /* A pad stays until the air coins past its far end are behind too */
+    while (npads && pads[0].z + pad_len(&pads[0]) + PX32(pads[0].gap) < PX32(GONE_BEHIND)) {
+        physics_despawn_object(pads[0].anchor); /* its children go with it */
         for (uint8_t i = 1; i < npads; ++i)
             pads[i - 1] = pads[i];
         --npads;
@@ -525,18 +550,9 @@ static bool service_course(void) {
     while (npads < PAD_MAX && npads &&
            pads[npads - 1].z + pad_len(&pads[npads - 1]) < PX32(SPAWN_AHEAD))
         add_pad();
-    for (uint8_t i = 0; i < npads; ++i) {
+    for (uint8_t i = 0; i + 1 < npads; ++i) { /* the last has no next pad yet, so no arc */
         Pad *p = &pads[i];
-        if (p->coins_out || p->z >= PX32(COIN_AHEAD))
-            continue;
-        p->coins_out = true;
-        for (uint8_t k = 0; k < 4; ++k) {
-            Vector3 at;
-            coin_spot(p, k, &at);
-            if (!spawn_coin(&at))
-                return false;
-        }
-        if (!spawn_spikes(p))
+        if (!p->coins_out && p->z < PX32(COIN_AHEAD) && !spawn_group(p))
             return false;
     }
     return true;
@@ -561,6 +577,8 @@ bool demo_start(PlayerRef *player) {
     rise_acc = 0;
     rise = last_rise = 0;
     carried = false;
+    last_ramp_frac = -1;
+    boost_ticks = 0;
     fallbacks = 0;
     next_id = 0;
     for (uint8_t i = 0; i < COURSE_COINS; ++i)
@@ -594,12 +612,6 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
     if (!service_course())
         return false;
 
-    /* Coins ride the hill at the same rate */
-    if (rise != last_rise) {
-        last_rise = rise;
-        for (uint8_t i = 0; i < COURSE_COINS; ++i)
-            physics_apply_object_input(coins[i], (Vector3){0, (int16_t)-rise, 0}, 0);
-    }
     /* Retire coins that were missed */
     for (uint8_t i = 0; i < COURSE_COINS; ++i) {
         const PhysicsObject *c = physics_get_object_by_ref(coins[i]);
@@ -623,27 +635,41 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
             set_roll(p, (angle_t)(int16_t)mul_q14(mul_q14(ROT_AMP, fp_sin(p->phase)), fade));
         }
     }
-    /* Spikes patrol their lanes. Pad data is already where it will be. */
+    /* Anchors take the same moves: they rise with the hill and turn with the
+     * pad, and everything parented to them follows */
+    for (uint8_t i = 0; i < npads; ++i) {
+        const PhysicsObject *a = physics_get_object_by_ref(pads[i].anchor);
+        if (a)
+            physics_apply_object_input(pads[i].anchor, (Vector3){0, (int16_t)-rise, 0},
+                                       (angle_t)(pads[i].roll - a->body.roll));
+    }
+    /* Blocks slide across their lane. Moving one is moving its offset from the anchor. */
     for (uint8_t i = 0; i < OBST_MAX; ++i) {
         Spike *s = &spikes[i];
         const PhysicsObject *o = physics_get_object_by_ref(s->ref);
         if (!o)
             continue;
-        const Pad *p = find_pad(s->pad);
-        if (!p || o->body.position.z < PX32(COIN_BEHIND)) {
+        if (o->body.position.z < PX32(COIN_BEHIND)) {
             physics_despawn_object(s->ref);
             s->ref = INVALID_OBJECT_REF;
             continue;
         }
         s->phase = (uint16_t)(s->phase + (uint16_t)s->rate);
-        Vector3 to = spike_at(s, p, o->body.position.z);
-        physics_apply_object_input(
-            s->ref,
-            (Vector3){(int16_t)(to.x - o->body.position.x), (int16_t)(to.y - o->body.position.y), 0},
-            0);
+        PhysicsObject *m = physics_get_object_by_ref_mut(s->ref);
+        m->body.parented.local_offset.x = (int16_t)(s->off + mul_q14(PX32(OBST_AMP), fp_sin(s->phase)));
     }
+    /* Retire coins that were missed */
+    for (uint8_t i = 0; i < COURSE_COINS; ++i) {
+        const PhysicsObject *c = physics_get_object_by_ref(coins[i]);
+        if (c && c->body.position.z < PX32(COIN_BEHIND)) {
+            physics_despawn_object(coins[i]);
+            coins[i] = INVALID_OBJECT_REF;
+        }
+    }
+    if (boost_ticks)
+        --boost_ticks;
 
-    /* The ball stays at z = 0. On a rotating pad it slides to the low side. */
+    /* The ball stays at z = 0. A tilted pad slides it to the low side. */
     Vector3 v = ball->body.velocity;
     int32_t bx = ball->body.position.x;
     int32_t by = ball->body.position.y;
@@ -653,25 +679,16 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
     for (uint8_t i = 0; i < npads && !under; ++i)
         if (over_pad(&pads[i], bx, 0))
             under = &pads[i];
-    if (under && carried) {
-        if (under->rate)
-            push += mul_q14(under->tan, DRIFT_K) * speed / LEVEL_BASE_SPEED;
-        /* Inside a canopy the walls hold the ball in */
-        int32_t t = -under->z;
-        if (under->tun0 != under->tun1 && t >= PX32(under->tun0 * TILE_LEN) &&
-            t <= PX32(under->tun1 * TILE_LEN)) {
-            int32_t lim = pad_hw(under) - PX32(BALL_R), nx = bx + push;
-            nx = nx > under->x + lim ? under->x + lim : nx < under->x - lim ? under->x - lim : nx;
-            push = nx - bx;
-        }
-    }
+    if (under && carried)
+        push += mul_q14(under->tan, DRIFT_K) * speed / LEVEL_BASE_SPEED;
     v.x = (int16_t)push;
     v.z = (int16_t)-ball->body.position.z;
     bx += push;
     bool held = false;
+    int32_t ramp_frac = -1;
     for (uint8_t i = 0; i < npads; ++i) {
         int32_t target;
-        if (!support_target(&pads[i], bx, 0, &target))
+        if (!support_target(&pads[i], bx, 0, &target, &ramp_frac))
             continue;
         /* Take the surface's motion as the ball's own velocity while it is
          * held (the ball must not keep the velocity that put it there), and
@@ -690,6 +707,12 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
             v.y = (int16_t)(target - by - GRAVITY);
         break;
     }
+    /* Coming off the top of a wedge, the ramp throws it */
+    if (carried && !held && last_ramp_frac >= 12000) {
+        v.y = (int16_t)(v.y * BOOST_NUM / BOOST_DEN);
+        boost_ticks = 30;
+    }
+    last_ramp_frac = held ? ramp_frac : -1;
     carried = held;
     physics_apply_player_input(player, v);
     return true;
@@ -700,17 +723,17 @@ bool demo_crashed(PlayerRef player) {
     if (!ball)
         return false;
     int32_t bx = ball->body.position.x, by = ball->body.position.y;
-    /* The mouth of a tunnel: a ball wider than the opening hits the wall around it */
+    /* The walls of a tunnel kill: more than the ball's radius off the centre line, in the mouth or inside */
     for (uint8_t i = 0; i < npads; ++i) {
         const Pad *p = &pads[i];
-        int32_t t = -p->z, t0 = PX32(p->tun0 * TILE_LEN);
-        if (p->tun0 != p->tun1 && t >= t0 && t < t0 + physics_get_scroll_speed() &&
+        int32_t t = -p->z;
+        if (p->tun0 != p->tun1 && t >= PX32(p->tun0 * TILE_LEN) && t <= PX32(p->tun1 * TILE_LEN) &&
             iabs(bx - p->x) > pad_hw(p) - PX32(BALL_R) + PX32(1) / 2)
             return true;
     }
     for (uint8_t i = 0; i < npads; ++i) {
         int32_t target;
-        if (!support_target(&pads[i], bx, 0, &target))
+        if (!support_target(&pads[i], bx, 0, &target, NULL))
             continue;
         /* Inside the slab or the side of a ramp: it was not caught from above */
         return by > target + SNAP_MAX && by < surface_y(&pads[i], bx) + PX32(2 * SLAB_HALF_H);
@@ -778,3 +801,6 @@ bool demo_course_in_tunnel(void) {
     }
     return false;
 }
+
+/* Ticks left of the glow after a ramp's boost */
+uint8_t demo_course_boost(void) { return boost_ticks; }

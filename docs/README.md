@@ -70,7 +70,8 @@ flowchart TD
 - A ramp throws the ball: coming off the top its upward speed is × 8/5, so gaps average 45 px at level 1 and 146 px at max speed. Three bigger air coins hang on the arc, worth two each. The walls of a tunnel kill.
 - `game_after_physics_with_events(..., coin, barrier)`: `main.c` passes `DEMO_COIN`/`DEMO_DEATH` through it, so they're debug injection into the real logic path. A crash into a platform, ramp or tunnel mouth comes in the same way. A block comes from the hit list.
 - `distance_fp` is a `uint16_t` that wraps. It drives only the ball's spin, not gameplay.
-- Triangle budget: 80 per frame (`RASTER_MAX_TRIS`, raised from 64). Measured max is 71 over 24,000 frames. Check `raster_dropped()` if geometry flickers.
+- Triangle budget: 80 per frame (`RASTER_MAX_TRIS`, raised from 64). Measured max is 73 over 24,000 frames. Check `raster_dropped()` if geometry flickers.
+- It looks like TRON: dark platforms with cyan edges and a grid, amber chevron ramps, red sliders, white static blocks and magenta spikes that bob out of the floor. The lines are drawn per row from the projected faces, not as triangles. See [rendering.md](rendering.md#the-look).
 - The hill is 1 in 8 and the camera rides with the ball's height, late, so landing on the next platform is a drop. The grid scrolls.
-- PIC24 build: 85% flash, 85% RAM, about 1.2 KB of stack headroom. RAM is the one to watch: the triangle buffer is 2.9 KB.
+- PIC24 build: 90% flash, 86% RAM, about 1.1 KB of stack headroom. RAM is the one to watch: the triangle buffer is 2.9 KB.
 - `test_course` plays 18 levels with good, worst-case, no and reckless steering. It's what backs the "always reachable" guarantee.

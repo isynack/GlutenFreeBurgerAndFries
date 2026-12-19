@@ -224,6 +224,41 @@ static void test_ramps_and_hill(void) {
     assert(launched > 50);
 }
 
+/* The three kinds of block: sliders swing across their lane, bobbers rise out of the
+ * surface and sink back into it, static ones don't move. Each is in a lane the ramp isn't. */
+static void test_block_kinds(void) {
+    unsigned seen[3] = {0, 0, 0};
+    int16_t xmin[3] = {32767, 32767, 32767}, xmax[3] = {-32768, -32768, -32768};
+    int16_t ymin[3] = {32767, 32767, 32767}, ymax[3] = {-32768, -32768, -32768};
+    for (uint16_t seed = 1; seed <= 20; ++seed) {
+        start(seed);
+        for (unsigned t = 0; t < 4000; ++t) {
+            bool alive = tick(GOOD);
+            assert(alive);
+            for (uint8_t k = 0; k < MAX_OBJECTS; ++k) {
+                const PhysicsObject *o = physics_get_object_by_idx(k);
+                if (!o || o->object.kind != BARRIER)
+                    continue;
+                unsigned kind = (unsigned)o->body.parented.local_roll;
+                assert(kind <= BLOCK_STATIC);
+                ++seen[kind];
+                /* only the sliding blocks' x moves, relative to the pad, and only the bobbers' y */
+                int16_t lx = o->body.parented.local_offset.x, ly = o->body.parented.local_offset.y;
+                xmin[kind] = lx < xmin[kind] ? lx : xmin[kind];
+                xmax[kind] = lx > xmax[kind] ? lx : xmax[kind];
+                ymin[kind] = ly < ymin[kind] ? ly : ymin[kind];
+                ymax[kind] = ly > ymax[kind] ? ly : ymax[kind];
+            }
+        }
+    }
+    for (unsigned k = 0; k < 3; ++k)
+        assert(seen[k] > 500);
+    /* Height in the pad's frame tells the kinds apart: sliders and static blocks stay on the surface */
+    assert(ymin[BLOCK_BOB] <= -PX_TO_FP(5) && ymax[BLOCK_BOB] >= PX_TO_FP(3)); /* out of the surface, and sunk */
+    assert(ymin[BLOCK_SLIDE] == -PX_TO_FP(3) && ymax[BLOCK_SLIDE] == -PX_TO_FP(3)); /* sliders stay on it */
+    assert(ymin[BLOCK_STATIC] == -PX_TO_FP(3) && ymax[BLOCK_STATIC] == -PX_TO_FP(3));
+}
+
 /* The walls of a tunnel kill: leaning on one all the way is death, in every tunnel, and holding the lane is not */
 static void test_tunnel_walls(void) {
     unsigned in_tunnel_deaths = 0, runs_with_tunnel = 0;
@@ -272,6 +307,8 @@ static void test_children(void) {
                     int32_t above = surf - o->body.position.y; /* fp, above the surface */
                     if (o->object.kind == PICKUP)
                         assert(above >= PX_TO_FP(3) && above <= PX_TO_FP(5) + 16);
+                    else if (o->body.parented.local_roll == BLOCK_BOB)
+                        assert(above >= -PX_TO_FP(5) && above <= PX_TO_FP(7)); /* sunk, up to 9 px out */
                     else
                         assert(above >= PX_TO_FP(2) && above <= PX_TO_FP(4));
                     rotating += (int16_t)p[i].roll > DEG_TO_ANGLE(9) || (int16_t)p[i].roll < -DEG_TO_ANGLE(9);
@@ -304,6 +341,7 @@ int main(void) {
     test_ramps_and_hill();
     test_tunnel_walls();
     test_children();
+    test_block_kinds();
 
     unsigned fallbacks;
     /* Every speed the game reaches, with the level changes that come with it */

@@ -57,7 +57,7 @@ flowchart LR
 |---|---|
 | `build/tools/frames out 400 8 24 5` | 400 frames, dumps 24 of them from frame 8, every 5th, as `out_0008.ppm`… |
 | `build/tools/frames out 6000 -2 8 6` | dumps 8 frames (every 6th) taken while the ball is in a tunnel |
-| `build/tools/frames-stats out 24000` | `triangles/frame avg=36.1 max=71 (cap 80), frames with drops=0`. The last class in the per-model line is wedges, tunnels and blocks together |
+| `build/tools/frames-stats out 24000` | `triangles/frame avg=34.6 max=73 (cap 80), frames with drops=0`. The last class in the per-model line is wedges, tunnels and blocks together |
 | `python3 tools/sheet.py --sheet s.png out_*.ppm` | PNGs plus `s.png` |
 | `tools/reach.sh 18 100` | `test_course`, then the sweep with all four policies, then planning cost. Exit 1 if good or worst-edge dies, or if never-steer or reckless survive |
 | `build/tools/sweep 18 80` | `mode 0: 0/80 runs died, 0 fallback pads` (good), then mode 1 (worst edge) |

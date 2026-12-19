@@ -16,7 +16,7 @@ flowchart LR
 | Width | 48 px (half 24), three lanes of 16 | 16 px (half 8), one lane |
 | Share | ~60% | ~40% |
 | Ramp | one lane: left (-16), middle (0) or right (+16) of the centre line | the whole pad |
-| Blocks | 0–2, moving, in the lanes the ramp isn't in, after the ball has crossed to its lane | none |
+| Blocks | 0–2, of three kinds, in the lanes the ramp isn't in, after the ball has crossed to its lane | none |
 | Rotation | 55% of pads, ±16° | 55% (not with a tunnel) |
 | Tunnel | no | half of them, when the flat part is long enough |
 | Static roll | ±8° when not rotating | ±8° |
@@ -93,10 +93,18 @@ flowchart TD
 - It levels out over the 60 px before its ramp (`ROT_FADE`), reaching flat 12 px before it, so it's level at takeoff and rotation can't change the launch. While the ball lands on it, it still swings. The planner counts the roll it has at landing (the amplitude, faded by how far its ramp is).
 - A tilted pad the ball is held on slides it toward the low side: `tan(roll) * 64 * speed / 64` fp/tick, about 18 at ±16° at base speed. Steering at 54 beats that. Only while held, so nothing slides in the air. Static pads (±8°) slide a little too.
 
-## Blocks (the moving obstacles)
+## Blocks (the obstacles)
 
-- 0–2 per full pad, in the two lanes the ramp isn't in. Each swings ±3 px about its lane centre, period 80–160 ticks, in a random direction.
-- Physics GHOST objects of kind `BARRIER`, sphere r=3, children of the pad's anchor, drawn as red cubes. The sphere test is reliable, and `game_physics` already ends the run on a `BARRIER` hit. Up to 3 alive.
+- 0–2 per full pad, in the two lanes the ramp isn't in. Three kinds, picked per block (40 / 35 / 25%):
+
+| Kind | Does | Looks like |
+|---|---|---|
+| `BLOCK_SLIDE` | swings ±3 px across its lane, period 80–160 ticks, either direction | red cube |
+| `BLOCK_BOB` | stays in its lane and rises out of the surface and sinks back into it: its centre goes from 6 px above (standing 9 px out) to 4 px below the surface. Sunk, it is 7 px from the ball, so harmless | magenta spike, as much of it as is out |
+| `BLOCK_STATIC` | just sits | white cube |
+
+- The kind is tagged in the block's `body.parented.local_roll` (nothing else uses it for a sphere, and it stays put because the child's `omega` is 0), where `main.c` reads it to pick a mesh and colour. A bobber's height is its local offset, which `main.c` also reads.
+- Physics GHOST objects of kind `BARRIER`, sphere r=3, children of the pad's anchor. The sphere test is reliable, and `game_physics` already ends the run on a `BARRIER` hit. Up to 4 alive.
 - They start after the ball has had time to land and cross to the ramp lane: `spike0 = landing + (lateral distance to cover ÷ 27/32 × 1.4) + 8 px`, and a second one 14 px later if it fits before the last 14 px of flat. If it doesn't fit there are fewer.
 - A ball in the ramp lane (centre ±4 px) is at least 7.6 px from the nearest block, even allowing for the tilt shrinking the lane spacing. Contact is 6. So holding the lane is always safe. Leaving it for the coins in the other lanes is the risk.
 

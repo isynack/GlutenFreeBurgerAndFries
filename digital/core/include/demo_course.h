@@ -14,8 +14,12 @@ void demo_overlay_row(const GameState *game, uint8_t y, uint16_t *line);
 /* Red GAME OVER text for the death screen, drawn after any color filter */
 void demo_game_over_row(uint8_t y, uint16_t *line);
 
+/* What a block (a BARRIER object) does. Tagged in its body.parented.local_roll. */
+enum { BLOCK_SLIDE, BLOCK_BOB, BLOCK_STATIC };
+
 /* A platform as the renderer sees it, in physics axes (y down). */
 typedef struct {
+    fp6_t front_z;                 /* the platform's real front edge, which the slab is cut from */
     Vector3 center;                /* middle of the slab */
     fp6_t half_w, half_h, half_d;  /* slab half extents */
     angle_t roll;                  /* about z, same as RigidBody.roll. Changes on rotating platforms */

@@ -8,8 +8,8 @@
 void backdrop_row(uint16_t *line, uint8_t dist, uint8_t hline,
                   uint16_t spacing) {
     uint16_t bg = rgb888_to_rgb_565(0, 0, 10);
-    uint16_t neon = dist < GLOW_ROWS ? rgb888_to_rgb_565(170, 230, 255)
-                                     : rgb888_to_rgb_565(40, 110, 255);
+    uint16_t neon = dist < GLOW_ROWS ? rgb888_to_rgb_565(64, 90, 190)
+                                     : rgb888_to_rgb_565(14, 26, 104);
     uint8_t vlines = spacing >= MIN_SPACING;
     // Phase of column CENTER + i in 1/256 pixel
     // Vertical lines go out from from the middle.

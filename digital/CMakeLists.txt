@@ -19,6 +19,12 @@ else()
     add_link_options(-fsanitize=address)
 endif()
 
+# AUTOPLAY=<mode> [AUTOSEED=<n>] ./gfbaf_sdl lets the sweep's steering policy play the SDL build
+option(GFBAF_AUTOPLAY "Enable the AUTOPLAY env var in the host build" OFF)
+if(GFBAF_AUTOPLAY)
+    target_compile_definitions(gfbaf_core PRIVATE GFBAF_AUTOPLAY)
+endif()
+
 # SDL3 platform layer to emulate PIC display, inputs, ticks, and audio
 file(GLOB SDL_SOURCES CONFIGURE_DEPENDS platform/sdl/*.c)
 add_executable(gfbaf_sdl ${SDL_SOURCES})

@@ -12,6 +12,17 @@ run:
     cmake --build digital/build -j $(nproc)
     ./digital/build/gfbaf_sdl
 
+# Watch the game play itself with the sweep's steering policy. mode: 0 good, 1 worst edge, 2 never steer, 3 reckless. seed: replay a sweep seed
+autoplay mode="1" seed="":
+    #!/usr/bin/env bash
+    set -eu
+    mkdir -p digital/build/auto
+    cmake -S digital -B digital/build/auto -DCMAKE_BUILD_TYPE=Release -DGFBAF_AUTOPLAY=ON
+    cmake --build digital/build/auto --target gfbaf_sdl -j "$(nproc)"
+    export AUTOPLAY={{mode}}
+    [ -z "{{seed}}" ] || export AUTOSEED={{seed}}
+    ./digital/build/auto/gfbaf_sdl
+
 # Debugging! Recommended: Zed LLDB debugger
 debug:
     mkdir -p digital/build

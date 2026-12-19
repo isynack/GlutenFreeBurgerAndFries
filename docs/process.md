@@ -218,3 +218,49 @@ Feedback: coins and blocks should be children of the platform, or they clip thro
 - Feel. Whether the camera lag, the 1 in 8 hill and the boost make it read as downhill is a judgement I can't make from still frames: `CAMERA_RISE`, the 1/4 lag, `SLOPE_SHIFT`, `BOOST_NUM/DEN` are the numbers to turn.
 - Not run on hardware. RAM at 85% leaves about 1.2 KB for the stack.
 
+# Round 5: block variety and a TRON look
+
+Asked for: blocks that go up and down, blocks that just sit, and a TRON reskin (coloured grids and lines) in which the platforms, ramps and blocks are all different and contrast with the background.
+
+## Decisions
+
+| Question | Answer |
+|---|---|
+| Where do vertical and static blocks go? | the same lanes as the sliders, the two the ramp isn't in, and after the ball has crossed. A ball holding its lane is exactly as safe as before, so reachability doesn't change |
+| How can a bobber be harmless some of the time? | its centre sinks to 4 px below the surface: 7 px from the ball, contact is 6. Up, it stands 9 px out |
+| How does `main.c` know a block's kind? | it is in `body.parented.local_roll`. No engine change |
+| Lines and grids as triangles? | no: they would cost 20+ per platform against a budget of 80 for the whole scene |
+| Lines in the raster? | that would be an engine change, and it needs per-pixel attributes (RAM) |
+| So? | `emit_triangle` records each top face's and slope's projected corners. `overlay_row` draws the lines a row at a time, over pixels that still have the face's own colour. Zero triangles, no engine change |
+
+## Steps
+
+| # | Step | How | Result |
+|---|---|---|---|
+| 1 | Block kinds | `Spike.kind`, `block_local()`, tag in `local_roll`. Found while editing: my splice had duplicated the pad-advance and anchor loops in `demo_prepare`, so pads would have moved twice a tick | repaired, one copy |
+| 2 | Theme | palette, face capture, `decorate_row`, spike mesh | first frames in the new look |
+| 3 | Look | `frames` → `sheet.py` | backdrop too bright and busy, competing with the platform lines: dimmed |
+| 4 | Tests | `test_block_kinds`: all three kinds seen, bobbers go from out to sunk, sliders and static stay on the surface. `test_children` knows the bobber's range | pass |
+| 5 | Sweep | 100 seeds × 18 levels | 0 deaths, 0 fallbacks. Controls die |
+| 6 | Budgets | xc16 | RAM 90%, stack 764 B. Too tight |
+| 7 | Trim | face depth as 16 bit, 3 platform models instead of 4, 5 coin models | RAM 86%, stack 1.1 KB. Flash 90% |
+
+## What the checks found
+
+| Found by | Problem | Fix |
+|---|---|---|
+| xc16 build | `0x7FFF * 32` overflows a 16-bit int | compute in `S3L_Unit` |
+| xc16 build | RAM 90%: the new per-platform face records and a fifth block model | 16-bit depths, fewer models |
+| reading the result of my own edit | a splice matched the wrong comment and duplicated the pad-advance and anchor loops in `demo_prepare` | removed the copy before running anything |
+
+## Verification
+
+- Reachability: 100 seeds × 18 levels per policy, 0 deaths, 0 fallbacks. Never steering and chasing blocks die in 100 of 100.
+- Triangles avg 35, max 73 of 80, no drops in 24,000 frames. The theme adds none.
+- xc16 build has no warnings: flash 90%, RAM 86%.
+
+## Not verified
+
+- It's a look, judged from frames. The colours, the chevron spacing and the speed of the light on the edges are constants at the top of the decoration code in `main.c`.
+- Not run on hardware. The per-row line drawing is a few multiplications and one or two divisions per face per row, which I have not timed on the PIC. Flash at 90% is the number to watch.
+

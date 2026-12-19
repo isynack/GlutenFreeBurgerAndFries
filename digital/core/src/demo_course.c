@@ -56,7 +56,7 @@
 #define ROT_AMP DEG_TO_ANGLE(16)    /* rotating pads swing between +- this, level at the ramp */
 #define ROT_FADE 60                 /* px: a rotating pad levels out over this distance before its ramp */
 #define DRIFT_K 64                  /* fp/tick at base speed of slide per unit of tan(roll) */
-#define OBST_MAX 3
+#define OBST_MAX 4
 #define OBST_R 3
 #define OBST_AMP 3                  /* px, a spike patrols its lane +- this */
 #define TUNNEL_H 14                 /* px, canopy height above the top */
@@ -117,6 +117,7 @@ typedef struct {
     ObjectRef ref;
     uint8_t pad;       /* Pad.id it patrols */
     int16_t off;       /* lane centre, from the pad's centre line */
+    uint8_t kind;      /* BLOCK_SLIDE, BLOCK_BOB or BLOCK_STATIC */
     uint16_t phase;
     int16_t rate;
 } Spike;
@@ -474,13 +475,14 @@ static Vector3 coin_local(const Pad *p, uint8_t k) {
 
 /* A child of the pad's anchor: it follows the anchor's position and roll, so it
  * stays on the surface however the pad turns */
-static ObjectRef spawn_child(const Pad *p, ObjectState state, int kind, int16_t radius, Vector3 local) {
+static ObjectRef spawn_child(const Pad *p, ObjectState state, int kind, int16_t radius, Vector3 local,
+                             angle_t tag) {
     PhysicsObject o = {
         .object = {.state = state,
                    .kind = kind,
                    .collider = {.type = SPHERE, .shape.sphere = {radius}}},
         .body = {.position = {(int16_t)(p->x + local.x), (int16_t)(p->y + local.y), (int16_t)(p->z + local.z)},
-                 .parented = {.parent = p->anchor, .local_offset = local, .local_roll = 0}}};
+                 .parented = {.parent = p->anchor, .local_offset = local, .local_roll = tag}}};
     return physics_spawn_object(&o).ref;
 }
 
@@ -489,10 +491,23 @@ static bool spawn_coin(const Pad *p, uint8_t k) {
         if (physics_get_object_by_ref(coins[i]))
             continue;
         coins[i] = spawn_child(p, GHOST, PICKUP, k < 3 ? PX_TO_FP(BALL_R) : PX_TO_FP(AIR_COIN_R),
-                               coin_local(p, k));
+                               coin_local(p, k), 0);
         return object_ref_is_valid(coins[i]);
     }
     return true; /* all coin models in use: skip this one */
+}
+
+/* Where a block is in its pad's frame. The kind decides what moves: a slider
+ * swings across its lane, a bobber rises out of the surface and sinks back into
+ * it (sunk, it is 7 px from the ball and harmless), a static one doesn't move. */
+static Vector3 block_local(const Spike *s, int16_t z) {
+    int32_t sn = fp_sin(s->phase);
+    int32_t x = s->off, y = -PX32(BALL_R);
+    if (s->kind == BLOCK_SLIDE)
+        x += mul_q14(PX32(OBST_AMP), sn);
+    else if (s->kind == BLOCK_BOB)
+        y = -PX32(1) + mul_q14(PX32(5), sn); /* -6 px (standing 9 px out) down to +4 px (sunk) */
+    return (Vector3){(int16_t)x, (int16_t)y, z};
 }
 
 /* Planned blocks, each in one of the two lanes the ramp isn't in */
@@ -508,14 +523,15 @@ static bool spawn_blocks(const Pad *p) {
             return true;
         Spike *s = &spikes[slot];
         int8_t lane = others[(p->seed >> (3 + k)) & 1u];
+        uint16_t pick = (uint16_t)(p->seed * (k + 7u) * 2654u) >> 4;
+        s->kind = pick % 100u < 40u ? BLOCK_SLIDE : pick % 100u < 75u ? BLOCK_BOB : BLOCK_STATIC;
         s->off = (int16_t)(lane * PX32(LANE_OFF));
         s->phase = (uint16_t)(p->seed * (k + 3u) * 977u);
-        s->rate = (int16_t)(400 + (p->seed >> 5) % 400u);
+        s->rate = s->kind == BLOCK_STATIC ? 0 : (int16_t)(400 + (p->seed >> 5) % 400u);
         if ((p->seed >> (6 + k)) & 1u)
             s->rate = (int16_t)-s->rate;
-        Vector3 local = {(int16_t)(s->off + mul_q14(PX32(OBST_AMP), fp_sin(s->phase))),
-                         (int16_t)-PX32(BALL_R), (int16_t)PX32(p->spike0 + 14 * k)};
-        s->ref = spawn_child(p, GHOST, BARRIER, PX_TO_FP(OBST_R), local);
+        s->ref = spawn_child(p, GHOST, BARRIER, PX_TO_FP(OBST_R),
+                             block_local(s, (int16_t)PX32(p->spike0 + 14 * k)), s->kind);
         if (!object_ref_is_valid(s->ref))
             return false;
     }
@@ -612,14 +628,6 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
     if (!service_course())
         return false;
 
-    /* Retire coins that were missed */
-    for (uint8_t i = 0; i < COURSE_COINS; ++i) {
-        const PhysicsObject *c = physics_get_object_by_ref(coins[i]);
-        if (c && c->body.position.z < PX32(COIN_BEHIND)) {
-            physics_despawn_object(coins[i]);
-            coins[i] = INVALID_OBJECT_REF;
-        }
-    }
     /* Pad data follows the scrolling objects through this tick's move, and
      * the rotating ones turn */
     for (uint8_t i = 0; i < npads; ++i) {
@@ -654,9 +662,13 @@ bool demo_prepare(PlayerRef player, int16_t steering) {
             s->ref = INVALID_OBJECT_REF;
             continue;
         }
+        if (s->kind == BLOCK_STATIC)
+            continue;
         s->phase = (uint16_t)(s->phase + (uint16_t)s->rate);
         PhysicsObject *m = physics_get_object_by_ref_mut(s->ref);
-        m->body.parented.local_offset.x = (int16_t)(s->off + mul_q14(PX32(OBST_AMP), fp_sin(s->phase)));
+        Vector3 at = block_local(s, m->body.parented.local_offset.z);
+        m->body.parented.local_offset.x = at.x;
+        m->body.parented.local_offset.y = at.y;
     }
     /* Retire coins that were missed */
     for (uint8_t i = 0; i < COURSE_COINS; ++i) {
@@ -751,6 +763,7 @@ uint8_t demo_course_pads(CoursePad *out, uint8_t max, fp6_t z_clip) {
         if (z0 < z_clip)
             z0 = z_clip;
         CoursePad *o = &out[n++];
+        o->front_z = p->z;
         /* The slab hangs from the top surface, perpendicular to it */
         int32_t s = fp_sin(p->roll), c = fp_cos(p->roll), hh = PX32(SLAB_HALF_H);
         o->center = (Vector3){(int16_t)(p->x - mul_q14(hh, s)), (int16_t)(p->y + mul_q14(hh, c)),
